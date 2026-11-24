@@ -26,12 +26,16 @@ pub struct Config {
 }
 
 impl Config {
+    // TODO: use those methods and remove the `allow(dead_code)`
+    #[allow(dead_code)]
     pub fn access_token_ttl(&self) -> Duration {
         Duration::from_secs(self.access_token_ttl)
     }
+    #[allow(dead_code)]
     pub fn refresh_token_ttl(&self) -> Duration {
         Duration::from_secs(self.refresh_token_ttl)
     }
+    #[allow(dead_code)]
     pub fn scoped_token_ttl(&self) -> Duration {
         Duration::from_secs(self.scoped_token_ttl)
     }

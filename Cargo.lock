@@ -53,7 +53,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "common",
- "contracts",
  "dotenvy",
  "serde",
  "serde_json",
@@ -219,6 +218,7 @@ dependencies = [
  "envy",
  "serde",
  "serde_json",
+ "sqlx",
  "thiserror",
  "tokio",
  "tracing",

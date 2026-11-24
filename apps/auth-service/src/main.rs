@@ -1,13 +1,13 @@
-use common::{config::env::load, logging};
-
 mod config;
+
+use common::{config::env, error::app::AppResult, logging};
 use config::Config;
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> AppResult {
     logging::init("auth-service");
 
-    let config = load::<Config>()?;
+    let config = env::load::<Config>()?;
 
     tracing::info!(
         host = %config.host,

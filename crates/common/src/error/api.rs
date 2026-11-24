@@ -32,3 +32,5 @@ impl IntoResponse for ApiError {
         (status, Json(json!({ "error": msg }))).into_response()
     }
 }
+
+pub type ApiResult<T> = std::result::Result<T, ApiError>;
