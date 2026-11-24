@@ -15,3 +15,5 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tokio.workspace = true
+dotenvy.workspace = true
+envy = "0.4.2"
