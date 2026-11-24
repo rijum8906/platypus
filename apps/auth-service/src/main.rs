@@ -1,20 +1,13 @@
 mod config;
+mod routes;
+mod run;
+mod state;
 
-use common::{config::env, error::app::AppResult, logging};
-use config::Config;
+use common::error::app::AppResult;
+
+use crate::run::run;
 
 #[tokio::main]
 async fn main() -> AppResult {
-    logging::init("auth-service");
-
-    let config = env::load::<Config>()?;
-
-    tracing::info!(
-        host = %config.host,
-        port = config.port,
-        "auth-service starting"
-    );
-
-    // TODO: next step — connect to DB, build router, serve
-    Ok(())
+    run().await
 }
