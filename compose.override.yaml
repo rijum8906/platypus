@@ -1,0 +1,11 @@
+# Auto-applied by `docker compose up`. Do not use in production.
+services:
+  auth-db:
+    ports: ["5433:5432"]
+  # redis:
+  #   ports: ["6379:6379"]
+
+  auth-service:
+    ports: ["3001:3001"]
+    environment:
+      RUST_LOG: debug

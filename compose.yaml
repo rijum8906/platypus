@@ -1,0 +1,93 @@
+name: platypus
+
+# -----------------------------------------------------------------------------
+# Reusable anchors
+# -----------------------------------------------------------------------------
+x-postgres-healthcheck: &postgres-healthcheck
+  test:
+    ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d $$POSTGRES_DB"]
+  interval: 5s
+  timeout: 3s
+  retries: 10
+  start_period: 10s
+
+x-service-env: &service-env
+  RUST_LOG: ${RUST_LOG:-info}
+  RUST_BACKTRACE: "1"
+
+services:
+  # ===========================================================================
+  # INFRASTRUCTURE
+  # ===========================================================================
+  auth-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: auth_service
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    healthcheck: *postgres-healthcheck
+    networks: [backend]
+
+  # ---------------------------------------------------------------------------
+  # Redis — not needed yet; uncomment when the first service uses it.
+  # When you do: also uncomment the REDIS_URL env line in auth-service and
+  # user-service, and the `depends_on: redis: condition: service_healthy`
+  # block in each.
+  # ---------------------------------------------------------------------------
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   command: ["redis-server", "--appendonly", "yes"]
+  #   volumes:
+  #     - redis-data:/data
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 5s
+  #     timeout: 3s
+  #     retries: 10
+  #   networks: [backend]
+
+  # ===========================================================================
+  # SERVICES
+  # ===========================================================================
+  auth-service:
+    build:
+      context: .
+      dockerfile: apps/auth-service/Dockerfile
+      args:
+        SERVICE: auth-service
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@auth-db:5432/auth_service
+      HOST: 0.0.0.0
+      PORT: "3001"
+      ACCESS_JWT_SECRET: ${ACCESS_JWT_SECRET:-dev-access-secret-change-in-prod}
+      REFRESH_JWT_SECRET: ${REFRESH_JWT_SECRET:-dev-refresh-secret-change-in-prod}
+      # REDIS_URL: redis://redis:6379
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      # redis:
+      #   condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    networks: [backend, frontend]
+
+# =============================================================================
+volumes:
+  auth-db-data:
+  # redis-data:
+
+networks:
+  backend:
+    driver: bridge
+  frontend:
+    driver: bridge
