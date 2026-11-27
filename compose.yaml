@@ -31,6 +31,16 @@ services:
     healthcheck: *postgres-healthcheck
     networks: [backend]
 
+  auth-db-test:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: auth_service_test
+    healthcheck: *postgres-healthcheck
+    networks: [backend]
+
   # ---------------------------------------------------------------------------
   # Redis — not needed yet; uncomment when the first service uses it.
   # When you do: also uncomment the REDIS_URL env line in auth-service and

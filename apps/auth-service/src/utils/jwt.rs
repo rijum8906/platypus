@@ -47,3 +47,52 @@ pub fn sign_access_token(
         &EncodingKey::from_secret(secret.as_bytes())?,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{DecodingKey, Validation, decode};
+
+    #[test]
+    fn sign_and_decode_roundtrip() {
+        let uid = Uuid::new_v4();
+        let token = sign_access_token(uid, "test-secret", 600).unwrap();
+
+        let data = decode::<AccessClaims>(
+            &token,
+            &DecodingKey::from_secret(b"test-secret").unwrap(),
+            &Validation::default(),
+        )
+        .unwrap();
+
+        assert_eq!(data.claims.sub, uid.to_string());
+        assert_eq!(data.claims.kind, "access");
+        assert!(data.claims.exp > data.claims.iat);
+    }
+
+    #[test]
+    fn wrong_secret_rejects() {
+        let token = sign_access_token(Uuid::new_v4(), "secret-a", 600).unwrap();
+        let result = decode::<AccessClaims>(
+            &token,
+            &DecodingKey::from_secret(b"secret-b").unwrap(),
+            &Validation::default(),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn ttl_reflected_in_exp() {
+        let uid = Uuid::new_v4();
+        let token = sign_access_token(uid, "s", 60).unwrap();
+        let data = decode::<AccessClaims>(
+            &token,
+            &DecodingKey::from_secret(b"s").unwrap(),
+            &Validation::default(),
+        )
+        .unwrap();
+        // exp - iat should be ≈ 60 (allow ±2s for clock)
+        let ttl = data.claims.exp - data.claims.iat;
+        assert!((58..=62).contains(&ttl), "ttl = {ttl}");
+    }
+}

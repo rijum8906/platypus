@@ -2,6 +2,8 @@
 services:
   auth-db:
     ports: ["5433:5432"]
+  auth-db-test:
+    ports: ["5435:5432"]
   # redis:
   #   ports: ["6379:6379"]
 

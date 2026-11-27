@@ -1,19 +1,61 @@
 use argon2::{Argon2, PasswordHash, PasswordVerifier};
-use tracing::{debug, warn};
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
-    let parsed = match PasswordHash::new(hash) {
-        Ok(p) => p,
-        Err(e) => {
-            warn!(error = %e, "stored password hash is malformed");
-            return false;
-        }
+    let Ok(parsed_hash) = PasswordHash::new(hash) else {
+        return false;
     };
-    match Argon2::default().verify_password(password.as_bytes(), &parsed) {
-        Ok(()) => true,
-        Err(e) => {
-            debug!(error = %e, "password verification failed");
-            false
-        }
+
+    Argon2::default()
+        .verify_password(password.as_bytes(), &parsed_hash)
+        .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use argon2::{
+        Argon2,
+        password_hash::{PasswordHasher, phc::SaltString},
+    };
+
+    fn hash(password: &str) -> String {
+        let salt = SaltString::generate();
+
+        Argon2::default()
+            .hash_password_with_salt(password.as_bytes(), salt.as_bytes())
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn correct_password_verifies() {
+        let h = hash("hunter2");
+        assert!(verify_password("hunter2", &h));
+    }
+
+    #[test]
+    fn wrong_password_rejects() {
+        let h = hash("hunter2");
+        assert!(!verify_password("hunter3", &h));
+    }
+
+    #[test]
+    fn malformed_hash_returns_false() {
+        assert!(!verify_password("hunter2", "not-a-valid-hash"));
+    }
+
+    #[test]
+    fn empty_hash_returns_false() {
+        assert!(!verify_password("hunter2", ""));
+    }
+
+    #[test]
+    fn different_salts_produce_different_hashes() {
+        let first = hash("hunter2");
+        let second = hash("hunter2");
+
+        assert_ne!(first, second);
+        assert!(verify_password("hunter2", &first));
+        assert!(verify_password("hunter2", &second));
     }
 }

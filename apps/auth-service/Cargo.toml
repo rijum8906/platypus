@@ -6,39 +6,50 @@ authors.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[dependencies]
-# Internal Crates
-common.workspace = true
+[lib]
+name = "auth_service"
+path = "src/lib.rs"
 
-# Contracts / types
+[[bin]]
+name = "auth-service"
+path = "src/main.rs"
+
+[dependencies]
+# Internal crates
+common.workspace = true
 contracts.workspace = true
 
 # Web
 axum.workspace = true
 tower-http.workspace = true
-jsonwebtoken.workspace = true
-argon2.workspace = true
-rand.workspace = true
 
-# Runtime
-tokio = { workspace = true, features = ["rt-multi-thread"] }
-chrono.workspace = true
-hex = "0.4.3"
-sha2 = "0.11.2"
+# Auth & crypto
+argon2.workspace = true
+hex.workspace = true
+jsonwebtoken.workspace = true
+rand.workspace = true
+sha2.workspace = true
+
+# Database
+sqlx.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
 
 # Config
 anyhow.workspace = true
 dotenvy.workspace = true
+url.workspace = true
 
-# Serde
-serde.workspace = true
-serde_json.workspace = true
-
-# DB
-sqlx.workspace = true
+# Async runtime & shared types
+chrono.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+uuid.workspace = true
 
 # Logging
 tracing.workspace = true
 
-# Url
-url = "2.5.9"
+[dev-dependencies]
+# Only the HTTP integration test needs `ServiceExt::oneshot`.
+tower.workspace = true

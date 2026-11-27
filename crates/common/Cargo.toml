@@ -7,14 +7,27 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Web
 axum.workspace = true
+
+# Serialization
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
-anyhow.workspace = true
+
+# Config
+dotenvy.workspace = true
+envy.workspace = true
+
+# Database
+sqlx.workspace = true
+
+# Async runtime
+tokio.workspace = true
+
+# Logging
 tracing.workspace = true
 tracing-subscriber.workspace = true
-tokio.workspace = true
-dotenvy.workspace = true
-sqlx.workspace = true
-envy = "0.4.2"
+
+# Errors
+anyhow.workspace = true
+thiserror.workspace = true
