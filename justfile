@@ -92,43 +92,53 @@ test-unit crate="":
 
 # Integration tests for one crate (tests/ in apps/<crate> or crates/<crate>).
 # Discovered via cargo metadata; nothing hardcoded here.
-test-integration crate: test-db-up
+#
+# The optional second argument is a test-name filter, so it narrows to a
+# module or a single test:
+#   just test-integration auth-service
+#   just test-integration auth-service service
+#   just test-integration auth-service http::login
+test-integration crate filter="": test-db-up
     #!/usr/bin/env bash
     set -euo pipefail
     crate="{{ crate }}"
+    filter="{{ filter }}"
+
+    meta=$({{ cargo }} metadata --no-deps --format-version 1)
 
     # Locate the crate's source dir. cargo metadata gives us the absolute
     # path; strip the workspace root to get a relative path for messages.
-    manifest=$({{ cargo }} metadata --no-deps --format-version 1 \
-        | jq -r --arg n "$crate" '.packages[] | select(.name == $n) | .manifest_path')
+    manifest=$(jq -r --arg n "$crate" \
+        '.packages[] | select(.name == $n) | .manifest_path' <<<"$meta")
     if [[ -z "$manifest" ]]; then
-        echo "error: no such crate '$crate' in the workspace"
+        echo "error: no such crate '$crate' in the workspace" >&2
         exit 1
     fi
     crate_dir=$(dirname "$manifest")
 
-    # A crate only has integration tests if it has a tests/ dir.
-    tests_dir="$crate_dir/tests"
-    if [[ ! -d "$tests_dir" ]]; then
-        echo "no integration tests in $crate_dir"
+    # Test targets are discovered, not guessed: `tests/foo.rs` and
+    # `tests/foo/main.rs` are both reported as a test target named `foo`.
+    targets=$(jq -r --arg n "$crate" \
+        '.packages[] | select(.name == $n) | .targets[]
+         | select(.kind[] == "test") | .name' <<<"$meta" | sort -u)
+
+    if [[ -z "$targets" ]]; then
+        echo "no integration test targets in $crate_dir"
         exit 0
     fi
 
-    # Build --test flags from filenames (skip common/ helpers).
     flags=()
-    for f in "$tests_dir"/*.rs; do
-        [[ -f "$f" ]] || continue
-        name=$(basename "$f" .rs)
-        [[ "$name" == "common" ]] && continue
-        flags+=(--test "$name")
+    for t in $targets; do
+        flags+=(--test "$t")
     done
 
-    if [[ ${#flags[@]} -eq 0 ]]; then
-        echo "no integration test files found in $tests_dir"
-        exit 0
+    if [[ -n "$filter" ]]; then
+        echo "==> integration tests: $crate (filter: $filter)"
+        {{ cargo }} test -p "$crate" "${flags[@]}" "$filter"
+    else
+        echo "==> integration tests: $crate"
+        {{ cargo }} test -p "$crate" "${flags[@]}"
     fi
-
-    {{ cargo }} test -p "$crate" "${flags[@]}"
 
 # Every integration suite, discovered from cargo metadata.
 test-integration-all: test-db-up

@@ -1,6 +1,27 @@
-//! Password verification against Argon2id PHC strings.
+//! Password hashing and verification with Argon2id.
 
-use argon2::{Argon2, PasswordHash, PasswordVerifier};
+use argon2::{
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
+};
+
+/// Hashes `password` with the Argon2id defaults, returning a PHC string.
+///
+/// The salt is generated randomly per call, so hashing the same password twice
+/// yields different hashes and equal passwords cannot be spotted by comparing
+/// rows.
+///
+/// # Errors
+///
+/// Propagates a [`argon2::password_hash::Error`] when the algorithm rejects the
+/// request (for example an unsupported output length). Callers should treat it
+/// as an internal failure, never as invalid input.
+pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
+    let salt = SaltString::generate();
+
+    Ok(Argon2::default()
+        .hash_password_with_salt(password.as_bytes(), salt.as_bytes())?
+        .to_string())
+}
 
 /// Checks `password` against a stored PHC hash.
 ///
@@ -22,10 +43,7 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use argon2::{
-        Argon2,
-        password_hash::{PasswordHasher, phc::SaltString},
-    };
+    use argon2::password_hash::phc::SaltString;
 
     /// Hashes `password` the way signup will, for use as a stored credential.
     fn hash(password: &str) -> String {

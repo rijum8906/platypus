@@ -4,11 +4,35 @@
 //! validated JSON body, call the corresponding service function, and let
 //! [`common::error::api::ApiError`] render the error response. No business rules belong in this file.
 
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::StatusCode};
 use common::error::api::ApiResult;
-use contracts::auth::login::{LoginRequest, LoginResponse};
+use contracts::auth::{
+    login::{LoginRequest, LoginResponse},
+    register::{RegisterRequest, RegisterResponse},
+};
 
 use crate::{services, state::AppState};
+
+/// `POST /api/v1/auth/register`
+///
+/// Creates an account and immediately issues a token pair, so the client does
+/// not have to follow up with a login. The email is stored lowercased and both
+/// email and username must be unique.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is missing or has the wrong shape, or when a
+///   required field is empty.
+/// - `409` ([`common::error::api::ApiError::AccountExists`]) when the email or
+///   username is already taken.
+/// - `500` when hashing the password, the insert, or token issue fails.
+pub async fn register(
+    State(state): State<AppState>,
+    Json(req): Json<RegisterRequest>,
+) -> ApiResult<(StatusCode, Json<RegisterResponse>)> {
+    let resp = services::auth::register(&state.db, &state.config, req).await?;
+    Ok((StatusCode::CREATED, Json(resp)))
+}
 
 /// `POST /api/v1/auth/login`
 ///

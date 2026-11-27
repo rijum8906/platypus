@@ -4,6 +4,31 @@ use sqlx::{PgPool, types::Uuid};
 
 use crate::models::User;
 
+/// Inserts a new account and returns the created row.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the insert. A duplicate `email` or
+/// `username` surfaces as a unique-constraint violation, which callers map to a
+/// conflict response.
+pub async fn insert(
+    pool: &PgPool,
+    email: &str,
+    username: &str,
+    password_hash: &str,
+) -> sqlx::Result<User> {
+    sqlx::query_as::<_, User>(
+        "INSERT INTO users (email, username, password_hash)
+         VALUES ($1, $2, $3)
+         RETURNING id, email, username, password_hash, email_verified_at, created_at, updated_at",
+    )
+    .bind(email)
+    .bind(username)
+    .bind(password_hash)
+    .fetch_one(pool)
+    .await
+}
+
 /// Fetches a user by primary key.
 ///
 /// # Errors

@@ -31,5 +31,7 @@ pub fn router(state: AppState) -> Router {
 /// Kept separate from [`router`] so versioned endpoints can be grouped and
 /// mounted without repeating the prefix.
 fn api_v1() -> Router<AppState> {
-    Router::new().route("/auth/login", post(handlers::auth::login))
+    Router::new()
+        .route("/auth/register", post(handlers::auth::register))
+        .route("/auth/login", post(handlers::auth::login))
 }

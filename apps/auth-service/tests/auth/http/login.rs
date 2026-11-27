@@ -1,22 +1,17 @@
-//! End-to-end checks of `POST /api/v1/auth/login` through the real router.
-//!
-//! These drive the Axum stack (routing, JSON extraction, error rendering) on top
-//! of the test database, so they cover the HTTP contract that unit tests on the
-//! service layer cannot.
+//! `POST /api/v1/auth/login` through the real router.
 
-#[path = "./common/mod.rs"]
-mod common;
-
-use auth_service::{routes::router, state::AppState};
+use auth_service::routes::router;
+use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use common::{reset, seed_user, serial, test_config, test_pool};
 use contracts::auth::login::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
+
+use crate::common::{reset, seed_user, serial, test_config, test_pool};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {

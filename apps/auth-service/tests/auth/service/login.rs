@@ -1,16 +1,10 @@
-//! Integration tests for [`auth_service::services::auth::login`].
-//!
-//! The service function is called directly (no router), which isolates the
-//! business rules — credential checking and refresh-token issue — from the HTTP
-//! layer covered by `login_http_test`.
+//! Direct calls to [`auth_service::services::auth::login`].
 
-#[path = "./common/mod.rs"]
-mod common;
-
-use ::common::error::api::ApiError;
 use auth_service::services::auth;
-use common::{reset, seed_user, serial, test_config, test_pool};
+use common::error::api::ApiError;
 use contracts::auth::login::LoginRequest;
+
+use crate::common::{reset, seed_user, serial, test_config, test_pool};
 
 #[tokio::test]
 async fn login_succeeds_with_valid_credentials() {
