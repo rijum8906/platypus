@@ -54,6 +54,8 @@ services:
   # SERVICES
   # ===========================================================================
   auth-service:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: apps/auth-service/Dockerfile
@@ -62,7 +64,11 @@ services:
     restart: unless-stopped
     environment:
       <<: *service-env
-      DB_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@auth-db:5432/auth_service
+      PG_HOST: auth-db
+      PG_PORT: 5432
+      PG_USER: postgres
+      PG_PASS: postgres
+      PG_DB: auth_service
       HOST: 0.0.0.0
       PORT: "3001"
       ACCESS_JWT_SECRET: ${ACCESS_JWT_SECRET:-dev-access-secret-change-in-prod}

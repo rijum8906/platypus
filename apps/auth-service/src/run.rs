@@ -18,10 +18,12 @@ pub async fn run() -> AppResult {
     let config = Arc::new(env::load::<config::Config>()?);
     tracing::info!(host = %config.host, port = config.port, "auth-service starting");
 
-    tracing::info!("connecting to database");
+    let pg_conn_url = config.pg_conn_url();
+
+    tracing::info!("connecting to database to {}", &pg_conn_url);
     let pool = PgPoolOptions::new()
         .max_connections(10)
-        .connect(&config.db_url)
+        .connect(&pg_conn_url)
         .await?;
     tracing::info!("database connected");
 
