@@ -4,43 +4,71 @@
 //! repositories. They are not API contracts — anything sent over HTTP lives in
 //! the `contracts` crate instead.
 
-use sqlx::{
-    prelude::FromRow,
-    types::{
-        Uuid,
-        chrono::{DateTime, Utc},
-    },
-};
+use std::net::IpAddr;
+
+use chrono::{DateTime, Utc};
+use sqlx::prelude::FromRow;
+use uuid::Uuid;
 
 /// A row from the `users` table.
 #[derive(Debug, FromRow)]
 pub struct User {
-    /// Primary key.
     pub id: Uuid,
-    /// Login identifier; unique across the table.
     pub email: String,
+    pub username: String,
     /// Argon2 PHC string (`$argon2id$v=19$...`), never the plaintext password.
     pub password_hash: String,
+
+    pub email_verified_at: Option<DateTime<Utc>>,
+
     /// Set by the database default on insert.
     pub created_at: DateTime<Utc>,
     /// Maintained by the database on update.
     pub updated_at: DateTime<Utc>,
 }
 
-/// A row from the `refresh_tokens` table.
+/// A row from the `profiles` table.
 ///
-/// Only the SHA-256 digest of a refresh token is ever stored, so a database leak
-/// does not hand out usable tokens.
+/// Each account has exactly one profile; see `docs/decisions/001-one-profile-per-account.md`.
 #[derive(Debug, FromRow)]
-pub struct RefreshToken {
-    /// Primary key.
+pub struct Profile {
+    pub id: Uuid,
+    pub user_id: Uuid,
+
+    pub name: String,
+    pub display_name: String,
+    pub bio: Option<String>,
+    pub avatar_url: Option<String>,
+    pub timezone: String,
+
+    pub created_at: DateTime<Utc>,
+    /// Maintained by the database on update.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A row from the `sessions` table.
+///
+/// Only the digest of a refresh token is ever stored, so a database leak does
+/// not hand out usable tokens. A session is active while `revoked_at` is
+/// `NULL` and `expires_at` is in the future.
+#[derive(Debug, FromRow)]
+pub struct Session {
     pub id: Uuid,
     /// Owning user; foreign key into `users`.
     pub user_id: Uuid,
-    /// Hex-encoded SHA-256 digest of the opaque token value.
-    pub token_hash: String,
-    /// Issue time, used for auditing and cleanup.
-    pub created_at: DateTime<Utc>,
+    /// Hash of the opaque refresh token issued for this session.
+    pub refresh_token_hash: String,
+
+    pub user_agent: Option<String>,
+    pub device_id: Option<String>,
+    pub ip_addr: Option<IpAddr>,
+
     /// Hard expiry enforced on refresh.
     pub expires_at: DateTime<Utc>,
+    /// Set when the session is logged out or otherwise invalidated.
+    pub revoked_at: Option<DateTime<Utc>>,
+
+    pub created_at: DateTime<Utc>,
+    /// Maintained by the database on update.
+    pub updated_at: DateTime<Utc>,
 }

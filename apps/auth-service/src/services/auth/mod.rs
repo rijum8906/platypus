@@ -58,7 +58,7 @@ pub async fn login(
     let refresh_expires = Utc::now() + chrono::Duration::seconds(config.refresh_token_ttl as i64);
 
     // 5. Persist hash.
-    repositories::refresh_token::insert(
+    repositories::session::insert(
         pool,
         user.id,
         &refresh_hash,

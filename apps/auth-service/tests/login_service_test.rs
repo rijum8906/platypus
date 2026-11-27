@@ -35,8 +35,8 @@ async fn login_succeeds_with_valid_credentials() {
     assert!(!resp.refresh_token.is_empty());
     assert_eq!(resp.token_type, "Bearer");
 
-    // Refresh token was persisted
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM refresh_tokens WHERE user_id = $1")
+    // Refresh token was persisted as a session
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
         .bind(uid)
         .fetch_one(&pool)
         .await
@@ -64,8 +64,8 @@ async fn login_rejects_wrong_password_with_401_semantics() {
 
     assert!(matches!(err, ApiError::InvalidCredentials));
 
-    // And: no refresh token leaked
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM refresh_tokens")
+    // And: no session was created
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(&pool)
         .await
         .unwrap();

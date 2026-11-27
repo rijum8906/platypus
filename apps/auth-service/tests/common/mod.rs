@@ -61,10 +61,10 @@ pub async fn test_pool() -> PgPool {
 /// Empties every table so each test starts from a known state.
 ///
 /// `RESTART IDENTITY` keeps ids deterministic between tests and `CASCADE`
-/// follows the `refresh_tokens` foreign key.
+/// follows the foreign keys from `profiles` and `sessions`.
 pub async fn reset(pool: &PgPool) {
-    // Order matters — refresh_tokens has FK to users
-    sqlx::query("TRUNCATE refresh_tokens, users RESTART IDENTITY CASCADE")
+    // Order matters — profiles and sessions have FKs to users
+    sqlx::query("TRUNCATE sessions, profiles, users RESTART IDENTITY CASCADE")
         .execute(pool)
         .await
         .unwrap();
@@ -105,13 +105,19 @@ pub async fn seed_user(pool: &PgPool, email: &str, password: &str) -> uuid::Uuid
         .unwrap()
         .to_string();
 
-    let id: uuid::Uuid =
-        sqlx::query_scalar("INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id")
-            .bind(email)
-            .bind(hash)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    // `username` is required and unique; tests only care about the email, so the
+    // local part is enough to keep fixture rows distinct.
+    let username = email.split('@').next().unwrap_or(email);
+
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (email, username, password_hash) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(email)
+    .bind(username)
+    .bind(hash)
+    .fetch_one(pool)
+    .await
+    .unwrap();
 
     id
 }
