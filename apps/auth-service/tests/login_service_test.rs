@@ -1,3 +1,9 @@
+//! Integration tests for [`auth_service::services::auth::login`].
+//!
+//! The service function is called directly (no router), which isolates the
+//! business rules — credential checking and refresh-token issue — from the HTTP
+//! layer covered by `login_http_test`.
+
 #[path = "./common/mod.rs"]
 mod common;
 

@@ -1,3 +1,5 @@
+//! Login flow: credential check, access-token signing, and refresh-token issue.
+
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -13,6 +15,19 @@ use crate::{
     utils::{jwt, password::verify_password},
 };
 
+/// Authenticates a user and issues a fresh token pair.
+///
+/// A single failure path is used for both "unknown email" and "wrong password"
+/// ([`ApiError::InvalidCredentials`]) so the response cannot be used to discover
+/// which addresses are registered. The refresh token is returned to the caller
+/// exactly once; only its digest is persisted.
+///
+/// # Errors
+///
+/// - [`ApiError::InvalidCredentials`] when the email is unknown or the password
+///   does not match.
+/// - [`ApiError::Internal`] when the user lookup, token signing, or refresh-token
+///   insert fails; the database error is preserved as the source.
 pub async fn login(
     pool: &PgPool,
     config: &Arc<Config>,
@@ -61,12 +76,21 @@ pub async fn login(
     })
 }
 
+/// Generates an opaque 256-bit refresh token, hex-encoded.
+///
+/// The value is a random secret rather than a JWT: it carries no claims and can
+/// only be exchanged after a database lookup, which keeps revocation simple.
 fn generate_refresh_token() -> String {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
 
+/// Digests a refresh token for storage.
+///
+/// Plain SHA-256 (no salt, no stretching) is intentional: the input already has
+/// 256 bits of entropy, so a slow hash buys nothing, while a fast one keeps
+/// per-login cost low.
 fn hash_refresh_token(token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(token.as_bytes());

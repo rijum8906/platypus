@@ -1,3 +1,16 @@
+//! Auth service library root.
+//!
+//! The crate is split into thin layers so each one stays testable in isolation:
+//!
+//! - [`routes`] maps HTTP paths onto [`handlers`];
+//! - [`handlers`] translate between HTTP and domain types, nothing more;
+//! - [`services`] hold the business rules (currently login and token issuing);
+//! - [`repositories`] are the only place that talks SQL;
+//! - [`utils`] contains stateless helpers (JWT signing, password verification).
+//!
+//! Configuration comes from the environment via [`config::Config`] and is shared
+//! with handlers through [`state::AppState`]. Startup wiring lives in [`run`].
+
 pub mod config;
 pub mod handlers;
 pub mod models;

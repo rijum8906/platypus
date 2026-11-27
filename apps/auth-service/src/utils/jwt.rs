@@ -1,3 +1,9 @@
+//! JWT signing and claim types.
+//!
+//! Access tokens are HS256 JWTs signed with `ACCESS_JWT_SECRET`. Refresh tokens
+//! are *not* JWTs — they are opaque random values stored as digests (see
+//! [`crate::services::auth`]).
+
 use std::fmt::Display;
 
 use chrono::Duration;
@@ -5,21 +11,33 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use sqlx::types::{Uuid, chrono::Utc};
 
+/// Claims embedded in every access token.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AccessClaims {
-    pub sub: String, // user_id
-    pub exp: i64,    // unix seconds
+    /// Subject: the user id as a string.
+    pub sub: String,
+    /// Expiry as a Unix timestamp in seconds.
+    pub exp: i64,
+    /// Issue time as a Unix timestamp in seconds.
     pub iat: i64,
-    pub kind: String, // "access"
+    /// Token family marker, currently `"access"`. Refresh endpoints reject any
+    /// other value so a token cannot be replayed against the wrong flow.
+    pub kind: String,
 }
 
+/// Token families the service may issue.
 pub enum TokenKind {
+    /// Short-lived token presented on every authenticated request.
     Access,
+    /// Long-lived, database-backed token exchanged for a new pair.
     Refresh,
+    /// Narrowly scoped token for a single resource.
     Scoped,
 }
 
 impl Display for TokenKind {
+    /// Renders the token family as the lowercase string stored in
+    /// [`AccessClaims::kind`].
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             TokenKind::Access => "access",
@@ -29,6 +47,12 @@ impl Display for TokenKind {
     }
 }
 
+/// Signs an access token for `user_id` that expires after `ttl_secs`.
+///
+/// # Errors
+///
+/// Returns a [`jsonwebtoken::errors::Error`] when the secret is unusable as an
+/// HMAC key or serialization of the claims fails.
 pub fn sign_access_token(
     user_id: Uuid,
     secret: &str,

@@ -1,3 +1,14 @@
+//! Shared fixtures for the integration tests.
+//!
+//! Tests run against a real Postgres instance (the `auth-db-test` compose
+//! service on port 5435 by default) rather than mocks, so the SQL in the
+//! repositories is exercised for real. Because the database is shared and every
+//! test truncates it, tests must be serialised with [`serial`].
+//!
+//! Connection settings come from `PG_*` variables, optionally loaded from
+//! `.env.test` in the crate root; missing values fall back to the compose
+//! defaults.
+
 use std::sync::{Arc, OnceLock};
 
 use argon2::password_hash::phc::SaltString;
@@ -5,6 +16,7 @@ use auth_service::config::Config;
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use tokio::sync::{Mutex, MutexGuard};
 
+/// Migrations baked into the test binary at compile time.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// Every test truncates the shared database in `reset`, so they must not run
@@ -15,6 +27,16 @@ pub async fn serial() -> MutexGuard<'static, ()> {
     LOCK.get_or_init(|| Mutex::new(())).lock().await
 }
 
+/// Connects to the test database and brings the schema up to date.
+///
+/// Pool size is kept at two so a stalled test cannot exhaust the server's
+/// connection limit; the correctness of the suite does not depend on
+/// concurrency.
+///
+/// # Panics
+///
+/// Panics with an actionable message if the database is unreachable or a
+/// migration fails, since neither can be recovered from inside a test.
 pub async fn test_pool() -> PgPool {
     dotenvy::from_filename(".env.test").ok();
     let db_url = format!(
@@ -36,6 +58,10 @@ pub async fn test_pool() -> PgPool {
     pool
 }
 
+/// Empties every table so each test starts from a known state.
+///
+/// `RESTART IDENTITY` keeps ids deterministic between tests and `CASCADE`
+/// follows the `refresh_tokens` foreign key.
 pub async fn reset(pool: &PgPool) {
     // Order matters — refresh_tokens has FK to users
     sqlx::query("TRUNCATE refresh_tokens, users RESTART IDENTITY CASCADE")
@@ -44,6 +70,10 @@ pub async fn reset(pool: &PgPool) {
         .unwrap();
 }
 
+/// Configuration with fixed test secrets and short token lifetimes.
+///
+/// The secrets are stable so a token signed in one test can be decoded by
+/// another; they are never used outside the test suite.
 pub fn test_config() -> Arc<Config> {
     Arc::new(Config {
         host: "127.0.0.1".into(),
@@ -62,6 +92,10 @@ pub fn test_config() -> Arc<Config> {
     })
 }
 
+/// Inserts a user with `password` already hashed and returns its id.
+///
+/// Hashing goes through the same Argon2 defaults as production, so the login
+/// tests verify the real verification path rather than a shortcut.
 pub async fn seed_user(pool: &PgPool, email: &str, password: &str) -> uuid::Uuid {
     use argon2::password_hash::PasswordHasher;
 

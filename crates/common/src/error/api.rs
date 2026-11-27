@@ -1,3 +1,18 @@
+//! HTTP-facing errors.
+//!
+//! [`ApiError`] is the single error type returned by handlers and services. It
+//! knows its own status code and machine-readable code, so the response body is
+//! built in exactly one place ([`ApiError::into_response`]) and every endpoint
+//! produces the same shape:
+//!
+//! ```json
+//! { "error": { "code": "invalid_credentials", "message": "..." } }
+//! ```
+//!
+//! Validation failures add a `fields` array. 5xx responses never expose
+//! internal detail; the message is replaced with a generic one and the real
+//! error is logged.
+
 use axum::{
     Json,
     http::StatusCode,
@@ -6,83 +21,123 @@ use axum::{
 use serde::Serialize;
 use serde_json::json;
 
+/// Any error the API can return to a client.
+///
+/// Variants are grouped by the status they map to. Prefer the most specific
+/// variant: clients branch on `code`, so collapsing distinct cases loses
+/// information that is hard to recover later.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     // ---- Input ----
+    /// Request body or query parameters failed validation (422).
     #[error("validation failed")]
     Validation(Vec<FieldError>),
 
+    /// Syntactically valid but semantically rejected request (400).
     #[error("bad request: {0}")]
     BadRequest(String),
 
     // ---- Credentials (401) ----
+    /// Wrong email or password — never says which (401).
     #[error("missing or invalid credentials")]
-    InvalidCredentials, // wrong email/password — never say which
+    InvalidCredentials,
 
+    /// No credentials were presented: missing `Authorization` header or
+    /// session cookie (401).
     #[error("missing authentication")]
-    MissingAuth, // no Authorization header / no session cookie
+    MissingAuth,
 
+    /// Credentials were presented but are unusable: malformed header, bad
+    /// signature, unknown token (401).
     #[error("invalid authentication")]
-    InvalidAuth, // malformed header, bad signature, unknown token
+    InvalidAuth,
 
+    /// The token is well formed but past its `exp`; the client should refresh
+    /// rather than log out (401).
     #[error("token expired")]
-    TokenExpired, // → client should refresh, not log out
+    TokenExpired,
 
+    /// The token was logged out, rotated away, or blacklisted (401).
     #[error("token revoked")]
-    TokenRevoked, // logged out / rotated / blacklisted
+    TokenRevoked,
 
+    /// A refresh token was used where an access token is required, or the
+    /// reverse (401).
     #[error("invalid token type")]
-    InvalidTokenType, // access token used where refresh expected, etc.
+    InvalidTokenType,
 
     // ---- Account state (403 / 409 / 423) ----
+    /// Too many failed logins; the account is temporarily locked (423).
     #[error("account is locked")]
-    AccountLocked, // too many failed logins → 423 Locked
+    AccountLocked,
 
+    /// The account was disabled by an administrator or deleted (403).
     #[error("account is disabled")]
-    AccountDisabled, // admin-disabled / deleted → 403
+    AccountDisabled,
 
+    /// The address has not completed verification; the client should offer to
+    /// resend the mail (403).
     #[error("email is not verified")]
-    EmailNotVerified, // → 403, client should resend verification
+    EmailNotVerified,
 
+    /// The address is already registered (409).
     #[error("account already exists")]
-    AccountExists, // → 409
+    AccountExists,
 
     // ---- Session / token management ----
+    /// The session is gone; the client must start a new login (401).
     #[error("session expired")]
-    SessionExpired, // → 401, start a new login
+    SessionExpired,
 
+    /// Logout of a session that does not exist (404).
     #[error("session not found")]
-    SessionNotFound, // → 404 (logout of a nonexistent session is fine, but if the caller cares)
+    SessionNotFound,
 
+    /// The per-user session limit was reached (409 or 429, depending on policy).
     #[error("too many active sessions")]
-    TooManySessions, // → 409 or 429, depending on your policy
+    TooManySessions,
 
     // ---- Authorization (403) ----
+    /// Authenticated, but not allowed to perform this action (403).
     #[error("you do not have permission to perform this action")]
     Forbidden,
 
+    /// OAuth-style scope check failed (403).
     #[error("insufficient scope")]
-    InsufficientScope { required: &'static str }, // OAuth-style
+    InsufficientScope {
+        /// Scope the endpoint requires, echoed for debugging.
+        required: &'static str,
+    },
 
     // ---- Throttling ----
+    /// Rate limit exceeded (429).
     #[error("too many requests")]
-    TooManyRequests { retry_after: u64 },
+    TooManyRequests {
+        /// Seconds the client should wait before retrying.
+        retry_after: u64,
+    },
 
     // ---- Generic fallthroughs ----
+    /// The addressed resource does not exist (404).
     #[error("not found")]
     NotFound,
 
+    /// Unexpected server-side failure (500). The source is logged, never sent.
     #[error("internal server error")]
     Internal(#[from] anyhow::Error),
 }
 
+/// One failed field in a [`ApiError::Validation`] response.
 #[derive(Debug, Clone, Serialize)]
 pub struct FieldError {
+    /// Field name as the client sent it, e.g. `email`.
     pub field: String,
+    /// Human-readable reason the value was rejected.
     pub message: String,
 }
 
 impl FieldError {
+    /// Builds a field error from anything string-like.
     pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             field: field.into(),
@@ -92,6 +147,7 @@ impl FieldError {
 }
 
 impl ApiError {
+    /// Status code returned to the client for this variant.
     fn status(&self) -> StatusCode {
         use StatusCode as S;
         match self {
@@ -121,6 +177,10 @@ impl ApiError {
         }
     }
 
+    /// Stable, machine-readable identifier for this variant.
+    ///
+    /// These strings are part of the API contract: clients branch on them, so
+    /// renaming one is a breaking change.
     fn code(&self) -> &'static str {
         match self {
             ApiError::Validation(_) => "validation_failed",
@@ -148,6 +208,7 @@ impl ApiError {
 }
 
 impl IntoResponse for ApiError {
+    /// Renders the error and logs it at a severity matching its status.
     fn into_response(self) -> Response {
         // Log 5xx with full context; log 4xx at debug (they're expected).
         match &self {
@@ -184,4 +245,5 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Convenience alias for handler and service results.
 pub type ApiResult<T> = std::result::Result<T, ApiError>;

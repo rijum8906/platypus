@@ -4,7 +4,6 @@ members = [
     "apps/auth-service",
     "crates/common",
     "crates/contracts",
-    "crates/db",
 ]
 
 [workspace.package]
