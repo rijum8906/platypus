@@ -9,16 +9,30 @@ rust-version.workspace = true
 [dependencies]
 # Internal Crates
 common.workspace = true
-# contracts.workspace = true
 
+# Contracts / types
+contracts.workspace = true
+
+# Web
 axum.workspace = true
 tower-http.workspace = true
-serde.workspace = true
+
+# Runtime
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+# Config
 anyhow.workspace = true
-serde_json.workspace = true
-sqlx.workspace = true
 dotenvy.workspace = true
+
+# Serde
+serde.workspace = true
+serde_json.workspace = true
+
+# DB
+sqlx.workspace = true
+
+# Logging
 tracing.workspace = true
 
+# Url
 url = "2.5.9"
