@@ -9,6 +9,7 @@ use crate::common::{reset, seed_user, serial, test_config, test_pool};
 
 fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
     RegisterRequest {
+        name: username.into(),
         email: email.into(),
         username: username.into(),
         password: password.into(),

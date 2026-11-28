@@ -5,11 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Account details submitted to the registration endpoint.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RegisterRequest {
-    /// Address that will identify the account; stored lowercased and unique.
+    pub name: String,
     pub email: String,
-    /// Public handle; unique across accounts.
     pub username: String,
-    /// Plaintext password, hashed with Argon2 before it reaches the database.
     pub password: String,
 }
 

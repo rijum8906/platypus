@@ -29,6 +29,7 @@ async fn http_register_returns_201_and_tokens() {
     reset(&pool).await;
 
     let body = json!({
+        "name": "Frank",
         "email": "frank@example.com",
         "username": "frank",
         "password": "hunter2",
@@ -45,6 +46,7 @@ async fn http_register_returns_201_and_tokens() {
         )
         .await
         .unwrap();
+    print!("{}", resp.status());
 
     assert_eq!(resp.status(), StatusCode::CREATED);
 
@@ -69,6 +71,7 @@ async fn http_register_returns_409_on_duplicate_email() {
     seed_user(&pool, "grace@example.com", "hunter2").await;
 
     let body = json!({
+        "name": "Grace",
         "email": "grace@example.com",
         "username": "grace2",
         "password": "hunter2",
@@ -100,7 +103,7 @@ async fn http_register_returns_422_json_shape_on_empty_fields() {
     let pool = test_pool().await;
     reset(&pool).await;
 
-    let body = json!({"email": "", "username": "", "password": ""}).to_string();
+    let body = json!({"name": "", "email": "", "username": "", "password": ""}).to_string();
     let resp = app(pool)
         .oneshot(
             Request::builder()
