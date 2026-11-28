@@ -5,7 +5,7 @@ use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
 use contracts::auth::register::RegisterRequest;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
 
 fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
     RegisterRequest {
@@ -26,6 +26,7 @@ async fn register_creates_account_and_session() {
         &pool,
         &test_config(),
         request("erin@example.com", "erin", "hunter2"),
+        test_context(),
     )
     .await
     .expect("register should succeed");
@@ -64,6 +65,7 @@ async fn register_normalises_email_and_username() {
         &pool,
         &test_config(),
         request("  Erin@Example.COM  ", "  erin  ", "hunter2"),
+        test_context(),
     )
     .await
     .expect("register should succeed");
@@ -87,6 +89,7 @@ async fn register_rejects_duplicate_email() {
         &pool,
         &test_config(),
         request("dup@example.com", "different", "hunter2"),
+        test_context(),
     )
     .await
     .expect_err("duplicate email should fail");
@@ -112,6 +115,7 @@ async fn register_rejects_duplicate_username() {
         &pool,
         &test_config(),
         request("new@example.com", "taken", "hunter2"),
+        test_context(),
     )
     .await
     .expect_err("duplicate username should fail");
@@ -131,9 +135,14 @@ async fn register_rejects_empty_fields() {
     let pool = test_pool().await;
     reset(&pool).await;
 
-    let err = auth::register(&pool, &test_config(), request("   ", "  ", ""))
-        .await
-        .expect_err("empty fields should fail");
+    let err = auth::register(
+        &pool,
+        &test_config(),
+        request("   ", "  ", ""),
+        test_context(),
+    )
+    .await
+    .expect_err("empty fields should fail");
 
     match err {
         ApiError::Validation(fields) => {

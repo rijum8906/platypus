@@ -11,7 +11,7 @@ use contracts::auth::{
     register::{RegisterRequest, RegisterResponse},
 };
 
-use crate::{services, state::AppState};
+use crate::{extractor::request_context::RequestContext, services, state::AppState};
 
 /// `POST /api/v1/auth/register`
 ///
@@ -28,9 +28,10 @@ use crate::{services, state::AppState};
 /// - `500` when hashing the password, the insert, or token issue fails.
 pub async fn register(
     State(state): State<AppState>,
+    ctx: RequestContext,
     Json(req): Json<RegisterRequest>,
 ) -> ApiResult<(StatusCode, Json<RegisterResponse>)> {
-    let resp = services::auth::register(&state.db, &state.config, req).await?;
+    let resp = services::auth::register(&state.db, &state.config, req, ctx).await?;
     Ok((StatusCode::CREATED, Json(resp)))
 }
 
@@ -49,8 +50,9 @@ pub async fn register(
 /// - `500` when the database or token signing fails.
 pub async fn login(
     State(state): State<AppState>,
+    ctx: RequestContext,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<LoginResponse>> {
-    let resp = services::auth::login(&state.db, &state.config, req).await?;
+    let resp = services::auth::login(&state.db, &state.config, req, ctx).await?;
     Ok(Json(resp))
 }

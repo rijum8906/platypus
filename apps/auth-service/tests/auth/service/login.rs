@@ -4,7 +4,7 @@ use auth_service::services::auth;
 use common::error::api::ApiError;
 use contracts::auth::login::LoginRequest;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
 
 #[tokio::test]
 async fn login_succeeds_with_valid_credentials() {
@@ -21,6 +21,7 @@ async fn login_succeeds_with_valid_credentials() {
             email: "alice@example.com".into(),
             password: "hunter2".into(),
         },
+        test_context(),
     )
     .await
     .expect("login should succeed");
@@ -52,6 +53,7 @@ async fn login_rejects_wrong_password_with_401_semantics() {
             email: "bob@example.com".into(),
             password: "wrong".into(),
         },
+        test_context(),
     )
     .await
     .expect_err("should fail");
@@ -79,6 +81,7 @@ async fn login_rejects_unknown_email_with_same_error() {
             email: "nobody@example.com".into(),
             password: "x".into(),
         },
+        test_context(),
     )
     .await
     .expect_err("should fail");

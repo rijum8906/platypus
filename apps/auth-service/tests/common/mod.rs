@@ -9,10 +9,13 @@
 //! `.env.test` in the crate root; missing values fall back to the compose
 //! defaults.
 
-use std::sync::{Arc, OnceLock};
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    sync::{Arc, OnceLock},
+};
 
 use argon2::password_hash::phc::SaltString;
-use auth_service::config::Config;
+use auth_service::{config::Config, extractor::request_context::RequestContext};
 use sqlx::{PgPool, migrate::Migrator, postgres::PgPoolOptions};
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -90,6 +93,19 @@ pub fn test_config() -> Arc<Config> {
         refresh_token_ttl: 1296000,
         scoped_token_ttl: 600,
     })
+}
+
+/// A stable [`RequestContext`] for tests that call the service layer directly.
+///
+/// The values are fixed so assertions on session metadata stay deterministic;
+/// they are never used outside the test suite.
+pub fn test_context() -> RequestContext {
+    RequestContext {
+        user_agent: Some("auth-service-tests/1.0".into()),
+        peer_ip: IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
+        claimed_ip: None,
+        device_id: Some("test-device".into()),
+    }
 }
 
 /// Inserts a user with `password` already hashed and returns its id.

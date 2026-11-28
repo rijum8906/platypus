@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     config::Config,
+    extractor::request_context::RequestContext,
     repositories,
     utils::{
         jwt,
@@ -44,6 +45,7 @@ pub async fn register(
     pool: &PgPool,
     config: &Arc<Config>,
     req: RegisterRequest,
+    ctx: RequestContext,
 ) -> ApiResult<RegisterResponse> {
     let email = req.email.trim().to_lowercase();
     let username = req.username.trim();
@@ -75,7 +77,7 @@ pub async fn register(
         })?;
 
     // 3. Issue tokens for the fresh account.
-    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id).await?;
+    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id, &ctx).await?;
 
     Ok(RegisterResponse {
         access_token,
@@ -101,6 +103,7 @@ pub async fn login(
     pool: &PgPool,
     config: &Arc<Config>,
     req: LoginRequest,
+    ctx: RequestContext,
 ) -> ApiResult<LoginResponse> {
     // 1. Look up user
     let user = repositories::user::find_by_email(pool, &req.email)
@@ -114,7 +117,7 @@ pub async fn login(
     }
 
     // 3. Sign an access token and persist the refresh-token digest.
-    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id).await?;
+    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id, &ctx).await?;
 
     // 4. Return.
     Ok(LoginResponse {
@@ -137,6 +140,7 @@ async fn issue_token_pair(
     pool: &PgPool,
     config: &Arc<Config>,
     user_id: Uuid,
+    ctx: &RequestContext,
 ) -> ApiResult<(String, String)> {
     let access_token = jwt::sign_access_token(
         user_id,
@@ -153,7 +157,10 @@ async fn issue_token_pair(
         pool,
         user_id,
         &refresh_hash,
-        None, // user_agent — wired later via extractor
+        ctx.user_agent.as_deref(),
+        ctx.device_id.as_deref(),
+        ctx.peer_ip,
+        ctx.claimed_ip,
         refresh_expires,
     )
     .await

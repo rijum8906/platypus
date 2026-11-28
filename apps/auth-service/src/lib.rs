@@ -12,6 +12,7 @@
 //! with handlers through [`state::AppState`]. Startup wiring lives in [`run`].
 
 pub mod config;
+pub mod extractor;
 pub mod handlers;
 pub mod models;
 pub mod repositories;

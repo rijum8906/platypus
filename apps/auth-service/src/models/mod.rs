@@ -4,10 +4,9 @@
 //! repositories. They are not API contracts — anything sent over HTTP lives in
 //! the `contracts` crate instead.
 
-use std::net::IpAddr;
-
 use chrono::{DateTime, Utc};
 use sqlx::prelude::FromRow;
+use sqlx::types::ipnetwork::IpNetwork;
 use uuid::Uuid;
 
 /// A row from the `users` table.
@@ -61,7 +60,8 @@ pub struct Session {
 
     pub user_agent: Option<String>,
     pub device_id: Option<String>,
-    pub ip_addr: Option<IpAddr>,
+    pub peer_ip: IpNetwork,
+    pub client_ip: Option<IpNetwork>,
 
     /// Hard expiry enforced on refresh.
     pub expires_at: DateTime<Utc>,

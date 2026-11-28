@@ -37,7 +37,8 @@ CREATE TABLE sessions (
 
     user_agent TEXT,
     device_id TEXT,
-    ip_addr INET,
+    peer_ip INET NOT NULL,
+    client_ip INET,
 
 
     expires_at TIMESTAMPTZ NOT NULL,

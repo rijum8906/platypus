@@ -1,10 +1,13 @@
 //! Queries against the `sessions` table.
 
+use std::net::IpAddr;
+
 use sqlx::{
     PgPool,
     types::{
         Uuid,
         chrono::{DateTime, Utc},
+        ipnetwork::IpNetwork,
     },
 };
 
@@ -21,22 +24,30 @@ use crate::models::Session;
 /// Propagates any [`sqlx::Error`] from the insert, including foreign-key
 /// violations when `user_id` does not exist and unique-constraint violations on
 /// `refresh_token_hash`.
+#[allow(clippy::too_many_arguments)]
 pub async fn insert(
     pool: &PgPool,
     user_id: Uuid,
     token_hash: &str,
     user_agent: Option<&str>,
+    device_id: Option<&str>,
+    peer_ip: IpAddr,
+    client_ip: Option<IpAddr>,
     expires_at: DateTime<Utc>,
 ) -> sqlx::Result<Session> {
     sqlx::query_as::<_, Session>(
-        "INSERT INTO sessions (user_id, refresh_token_hash, user_agent, expires_at)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, user_id, refresh_token_hash, user_agent, device_id, ip_addr,
-                  expires_at, revoked_at, created_at, updated_at",
+        "INSERT INTO sessions
+             (user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
+                   expires_at, revoked_at, created_at, updated_at",
     )
     .bind(user_id)
     .bind(token_hash)
     .bind(user_agent)
+    .bind(device_id)
+    .bind(IpNetwork::from(peer_ip))
+    .bind(client_ip.map(IpNetwork::from))
     .bind(expires_at)
     .fetch_one(pool)
     .await
@@ -50,7 +61,7 @@ pub async fn insert(
 /// `Ok(None)`, not an error.
 pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
     sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, ip_addr,
+        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
                 expires_at, revoked_at, created_at, updated_at
          FROM sessions
          WHERE id = $1",
@@ -70,7 +81,7 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>
 /// reported as `Ok(None)`, not an error.
 pub async fn find_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Session>> {
     sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, ip_addr,
+        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
                 expires_at, revoked_at, created_at, updated_at
          FROM sessions
          WHERE user_id = $1
@@ -96,7 +107,7 @@ pub async fn find_by_refresh_token_hash(
     refresh_token_hash: &str,
 ) -> sqlx::Result<Option<Session>> {
     sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, ip_addr,
+        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
                 expires_at, revoked_at, created_at, updated_at
          FROM sessions
          WHERE refresh_token_hash = $1",
@@ -122,7 +133,7 @@ pub async fn find_many_by_user_id(
     limit: i64,
 ) -> sqlx::Result<Vec<Session>> {
     sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, ip_addr,
+        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
                 expires_at, revoked_at, created_at, updated_at
          FROM sessions
          WHERE user_id = $1

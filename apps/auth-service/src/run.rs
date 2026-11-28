@@ -51,7 +51,9 @@ pub async fn run() -> AppResult {
         db: pool,
         config: config.clone(),
     };
-    let app = router(app_state).layer(TraceLayer::new_for_http());
+    let app = router(app_state)
+        .layer(TraceLayer::new_for_http())
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
 
     let addr = format!("{}:{}", config.host, config.port);
     // Bind explicitly so a port clash is reported before we claim to be serving.
