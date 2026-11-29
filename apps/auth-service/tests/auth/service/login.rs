@@ -2,7 +2,7 @@
 
 use auth_service::services::auth;
 use common::error::api::ApiError;
-use contracts::auth::login::LoginRequest;
+use contracts::auth::LoginRequest;
 
 use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
 

@@ -22,7 +22,8 @@ pub struct User {
 
     /// Set by the database default on insert.
     pub created_at: DateTime<Utc>,
-    /// Maintained by the database on update.
+    /// Updated by the statement that changes the row; there is no trigger, so
+    /// every `UPDATE` must set it explicitly.
     pub updated_at: DateTime<Utc>,
 }
 
@@ -41,7 +42,8 @@ pub struct Profile {
     pub timezone: String,
 
     pub created_at: DateTime<Utc>,
-    /// Maintained by the database on update.
+    /// Updated by the statement that changes the row; there is no trigger, so
+    /// every `UPDATE` must set it explicitly.
     pub updated_at: DateTime<Utc>,
 }
 
@@ -60,7 +62,10 @@ pub struct Session {
 
     pub user_agent: Option<String>,
     pub device_id: Option<String>,
+    /// Address of the TCP peer; always present and the only IP actually verified.
     pub peer_ip: IpNetwork,
+    /// Address the client claimed via `X-Forwarded-For`, NULL when absent or not
+    /// trusted. Never use it for audit or rate limiting without `peer_ip`.
     pub client_ip: Option<IpNetwork>,
 
     /// Hard expiry enforced on refresh.
@@ -69,6 +74,7 @@ pub struct Session {
     pub revoked_at: Option<DateTime<Utc>>,
 
     pub created_at: DateTime<Utc>,
-    /// Maintained by the database on update.
+    /// Updated by the statement that changes the row; there is no trigger, so
+    /// every `UPDATE` must set it explicitly.
     pub updated_at: DateTime<Utc>,
 }

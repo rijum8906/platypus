@@ -1,4 +1,14 @@
-// apps/auth-service/src/extractors/request_context.rs
+//! Per-request connection metadata: user agent, peer IP, claimed IP, device id.
+//!
+//! Extraction is infallible: a missing header becomes `None` and a missing
+//! [`ConnectInfo`] falls back to the unspecified address, so every handler can
+//! depend on a `RequestContext` existing.
+//!
+//! Does NOT belong here: deciding whether a client-supplied IP may be trusted.
+//! That decision is [`RequestContext::effective_ip`], and it needs the configured
+//! `trusted_proxies`; callers must not read `claimed_ip` directly for security
+//! checks.
+
 use std::net::{IpAddr, Ipv4Addr};
 
 use axum::{
@@ -8,8 +18,8 @@ use axum::{
         request::Parts,
     },
 };
-use std::net::SocketAddr;
 use sqlx::types::ipnetwork::IpNetwork;
+use std::net::SocketAddr;
 
 const X_DEVICE_ID: HeaderName = HeaderName::from_static("x-device-id");
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
@@ -40,9 +50,7 @@ impl RequestContext {
     /// an untrusted peer).
     pub fn effective_ip(&self, trusted_proxies: &[IpNetwork]) -> IpAddr {
         if let Some(claimed) = self.claimed_ip
-            && trusted_proxies
-                .iter()
-                .any(|net| net.contains(self.peer_ip))
+            && trusted_proxies.iter().any(|net| net.contains(self.peer_ip))
         {
             return claimed;
         }

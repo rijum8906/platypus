@@ -39,7 +39,8 @@ pub struct Config {
     #[serde(default = "default_ssl_mode")]
     pub pg_sslmode: String,
 
-    // TODO: uncomment together with the Redis wiring.
+    // TODO(redis): uncomment together with the Redis client in `AppState`;
+    // nothing reads these yet.
     // === REDIS ===
     // pub redis_host: String,
     // pub redis_port: String,
@@ -49,7 +50,8 @@ pub struct Config {
     // === JWT ===
     /// HMAC secret used to sign access tokens.
     pub access_jwt_secret: String,
-    /// HMAC secret used to sign refresh tokens.
+    /// Reserved for signing refresh tokens. Refresh tokens are currently opaque
+    /// random strings, so no code reads this value.
     pub refresh_jwt_secret: String,
 
     // === TTL (seconds) ===
@@ -59,16 +61,17 @@ pub struct Config {
     /// Lifetime of a refresh token, in seconds.
     #[serde(default = "default_refresh_token_ttl")]
     pub refresh_token_ttl: u64,
-    /// Lifetime of a scoped token, in seconds.
+    /// Lifetime of a scoped token, in seconds. No scoped-token flow exists yet.
     #[serde(default = "default_scoped_token_ttl")]
     pub scoped_token_ttl: u64,
-    // TODO: uncomment once password hashing becomes configurable.
+    // TODO(config): uncomment once password hashing cost becomes configurable.
     // === PASSWORD ===
     // pub salt_rounds: u8,
 }
 
 impl Config {
-    // TODO: use those methods and remove the `allow(dead_code)`
+    // TODO(config): use these accessors from the services instead of the raw
+    // `u64` fields, then remove the `allow(dead_code)` attributes.
     /// Access-token lifetime as a [`Duration`] for token signing.
     #[allow(dead_code)]
     pub fn access_token_ttl(&self) -> Duration {

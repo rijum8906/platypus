@@ -4,14 +4,21 @@
 //! validated JSON body, call the corresponding service function, and let
 //! [`common::error::api::ApiError`] render the error response. No business rules belong in this file.
 
-use axum::{Json, extract::State, http::StatusCode};
-use common::error::api::ApiResult;
-use contracts::auth::{
-    login::{LoginRequest, LoginResponse},
-    register::{RegisterRequest, RegisterResponse},
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
 };
+use common::error::api::{ApiError, ApiResult, FieldError};
+use contracts::auth::{
+    LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, SessionResponse,
+};
+use uuid::Uuid;
 
-use crate::{extractor::request_context::RequestContext, services, state::AppState};
+use crate::{
+    extractor::request_context::RequestContext, middlewares::auth::AccessClaims, services,
+    state::AppState,
+};
 
 /// `POST /api/v1/auth/register`
 ///
@@ -55,4 +62,69 @@ pub async fn login(
 ) -> ApiResult<Json<LoginResponse>> {
     let resp = services::auth::login(&state.db, &state.config, req, ctx).await?;
     Ok(Json(resp))
+}
+
+/// `POST /api/v1/auth/logout`
+///
+/// Revokes the session named by the access token's `sid` claim and replies with
+/// `204 No Content`. There is no request body: the token identifies the session,
+/// and accepting an id from the client would only create a way to probe for
+/// other users' sessions.
+///
+/// # Errors
+///
+/// - `401` ([`common::error::api::ApiError::MissingAuth`]) when no
+///   `Authorization` header is sent.
+/// - `401` ([`common::error::api::ApiError::InvalidAuth`] or
+///   [`common::error::api::ApiError::TokenExpired`]) when the bearer token is
+///   malformed, expired, or not an access token.
+/// - `401` ([`common::error::api::ApiError::InvalidAuth`]) when the token claims
+///   a session that belongs to another user.
+/// - `500` when the revoke or the follow-up lookup fails.
+pub async fn logout(State(state): State<AppState>, claims: AccessClaims) -> ApiResult<StatusCode> {
+    services::session::logout(&state.db, claims).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/v1/auth/sessions`
+///
+/// Lists the caller's active sessions, newest first, with the session that
+/// authenticated the request flagged `current`.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `500` when the session query fails.
+pub async fn sessions(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+) -> ApiResult<Json<Vec<SessionResponse>>> {
+    Ok(Json(
+        services::session::list_sessions(&state.db, claims).await?,
+    ))
+}
+
+/// `DELETE /api/v1/auth/sessions/{session_id}`
+///
+/// Revokes one of the caller's sessions, which is how a client logs out another
+/// device. Replying `204` for an already-revoked session keeps retries harmless.
+///
+/// # Errors
+///
+/// - `422` ([`ApiError::Validation`]) when the path segment is not a UUID.
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `404` ([`ApiError::SessionNotFound`]) when the id is unknown or belongs to
+///   another user.
+/// - `500` when the revoke query fails.
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Path(session_id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let session_id = Uuid::parse_str(&session_id).map_err(|_| {
+        ApiError::Validation(vec![FieldError::new("session_id", "not a valid UUID")])
+    })?;
+
+    services::session::revoke_session(&state.db, claims, session_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::login::LoginResponse;
+use contracts::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 

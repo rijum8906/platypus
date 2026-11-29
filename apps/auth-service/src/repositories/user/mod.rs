@@ -1,4 +1,8 @@
 //! Queries against the `users` table.
+//!
+//! Does NOT belong here: hashing or verifying passwords (see
+//! [`crate::utils::password`]) and conflict-to-error mapping — the row layer
+//! surfaces the raw [`sqlx::Error`] and lets the service decide.
 
 use sqlx::{PgPool, types::Uuid};
 

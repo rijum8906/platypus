@@ -2,4 +2,6 @@
 //! rendering.
 
 mod login;
+mod logout;
 mod register;
+mod sessions;

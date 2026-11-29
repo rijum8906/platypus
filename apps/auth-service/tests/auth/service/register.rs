@@ -3,7 +3,7 @@
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
-use contracts::auth::register::RegisterRequest;
+use contracts::auth::RegisterRequest;
 
 use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
 
