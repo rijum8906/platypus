@@ -12,7 +12,9 @@ use contracts::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {
@@ -71,11 +73,8 @@ async fn is_revoked(pool: &sqlx::PgPool, email: &str) -> bool {
     .unwrap()
 }
 
-#[tokio::test]
-async fn http_logout_revokes_the_session_and_returns_204() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_logout_revokes_the_session_and_returns_204(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -88,11 +87,8 @@ async fn http_logout_revokes_the_session_and_returns_204() {
     assert!(is_revoked(&pool, "alice@example.com").await);
 }
 
-#[tokio::test]
-async fn http_logout_is_idempotent() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_logout_is_idempotent(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -105,11 +101,8 @@ async fn http_logout_is_idempotent() {
     assert_eq!(second.status(), StatusCode::NO_CONTENT);
 }
 
-#[tokio::test]
-async fn http_logout_without_a_token_returns_401() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_logout_without_a_token_returns_401(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -129,11 +122,8 @@ async fn http_logout_without_a_token_returns_401() {
     );
 }
 
-#[tokio::test]
-async fn http_logout_with_a_garbage_token_returns_401() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_logout_with_a_garbage_token_returns_401(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
     let app = app(pool.clone());

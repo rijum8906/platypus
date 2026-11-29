@@ -5,7 +5,9 @@ use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
 use contracts::auth::RegisterRequest;
 
-use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config, test_context};
 
 fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
     RegisterRequest {
@@ -16,12 +18,8 @@ fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
     }
 }
 
-#[tokio::test]
-async fn register_creates_account_and_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn register_creates_account_and_session(pool: PgPool) {
     let resp = auth::register(
         &pool,
         &test_config(),
@@ -55,12 +53,8 @@ async fn register_creates_account_and_session() {
     assert_eq!(sessions, 1);
 }
 
-#[tokio::test]
-async fn register_normalises_email_and_username() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn register_normalises_email_and_username(pool: PgPool) {
     auth::register(
         &pool,
         &test_config(),
@@ -78,11 +72,8 @@ async fn register_normalises_email_and_username() {
     assert_eq!(username, "erin");
 }
 
-#[tokio::test]
-async fn register_rejects_duplicate_email() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn register_rejects_duplicate_email(pool: PgPool) {
     seed_user(&pool, "dup@example.com", "hunter2").await;
 
     let err = auth::register(
@@ -103,11 +94,8 @@ async fn register_rejects_duplicate_email() {
     assert_eq!(count, 1);
 }
 
-#[tokio::test]
-async fn register_rejects_duplicate_username() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn register_rejects_duplicate_username(pool: PgPool) {
     // `seed_user` derives the username "taken" from the email.
     seed_user(&pool, "taken@example.com", "hunter2").await;
 
@@ -129,12 +117,8 @@ async fn register_rejects_duplicate_username() {
     assert_eq!(count, 1);
 }
 
-#[tokio::test]
-async fn register_rejects_empty_fields() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn register_rejects_empty_fields(pool: PgPool) {
     let err = auth::register(
         &pool,
         &test_config(),

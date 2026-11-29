@@ -11,7 +11,9 @@ use common::error::api::ApiError;
 use contracts::auth::LoginRequest;
 use uuid::Uuid;
 
-use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config, test_context};
 
 /// Claims shaped like the ones the middleware attaches after verifying a token.
 ///
@@ -61,11 +63,8 @@ async fn revoked_at(pool: &sqlx::PgPool, session_id: Uuid) -> Option<DateTime<Ut
         .unwrap()
 }
 
-#[tokio::test]
-async fn logout_revokes_the_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_revokes_the_session(pool: PgPool) {
     let (user_id, session_id) = seed_session(&pool, "alice@example.com").await;
 
     assert!(revoked_at(&pool, session_id).await.is_none());
@@ -77,11 +76,8 @@ async fn logout_revokes_the_session() {
     assert!(revoked_at(&pool, session_id).await.is_some());
 }
 
-#[tokio::test]
-async fn logout_is_idempotent() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_is_idempotent(pool: PgPool) {
     let (user_id, session_id) = seed_session(&pool, "bob@example.com").await;
 
     session::logout(&pool, claims(user_id, session_id))
@@ -99,11 +95,8 @@ async fn logout_is_idempotent() {
     assert_eq!(revoked_at(&pool, session_id).await, Some(first));
 }
 
-#[tokio::test]
-async fn logout_leaves_other_sessions_of_the_same_user_alone() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_leaves_other_sessions_of_the_same_user_alone(pool: PgPool) {
     let (user_id, first_session) = seed_session(&pool, "carol@example.com").await;
 
     // A second login from another device creates another session.
@@ -135,11 +128,8 @@ async fn logout_leaves_other_sessions_of_the_same_user_alone() {
     assert!(revoked_at(&pool, second_session).await.is_none());
 }
 
-#[tokio::test]
-async fn logout_rejects_a_session_owned_by_another_user() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_rejects_a_session_owned_by_another_user(pool: PgPool) {
     let (_, victims_session) = seed_session(&pool, "dave@example.com").await;
     let (attacker_id, _) = seed_session(&pool, "mallory@example.com").await;
 
@@ -154,11 +144,8 @@ async fn logout_rejects_a_session_owned_by_another_user() {
     );
 }
 
-#[tokio::test]
-async fn logout_succeeds_for_an_unknown_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_succeeds_for_an_unknown_session(pool: PgPool) {
     let user_id = seed_user(&pool, "erin@example.com", "hunter2").await;
 
     // Already gone: the client's desired state holds, so this is not an error.
@@ -167,11 +154,8 @@ async fn logout_succeeds_for_an_unknown_session() {
         .expect("logout should be idempotent for a missing session");
 }
 
-#[tokio::test]
-async fn logout_rejects_a_malformed_session_id() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_rejects_a_malformed_session_id(pool: PgPool) {
     let user_id = seed_user(&pool, "frank@example.com", "hunter2").await;
 
     let err = session::logout(
@@ -196,11 +180,8 @@ async fn logout_rejects_a_malformed_session_id() {
     }
 }
 
-#[tokio::test]
-async fn logout_rejects_a_malformed_subject() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn logout_rejects_a_malformed_subject(pool: PgPool) {
     let (_, session_id) = seed_session(&pool, "grace@example.com").await;
 
     let err = session::logout(

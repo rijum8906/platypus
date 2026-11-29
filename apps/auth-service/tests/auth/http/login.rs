@@ -11,7 +11,9 @@ use contracts::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {
@@ -22,11 +24,8 @@ fn app(pool: sqlx::PgPool) -> Router {
     router(state)
 }
 
-#[tokio::test]
-async fn http_login_returns_200_and_tokens() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_login_returns_200_and_tokens(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
     let body = json!({"email": "carol@example.com", "password": "hunter2"}).to_string();
@@ -50,11 +49,8 @@ async fn http_login_returns_200_and_tokens() {
     assert!(!parsed.access_token.is_empty());
 }
 
-#[tokio::test]
-async fn http_login_returns_401_json_shape_on_bad_password() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_login_returns_401_json_shape_on_bad_password(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
     let body = json!({"email": "dave@example.com", "password": "wrong"}).to_string();

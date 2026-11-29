@@ -8,7 +8,7 @@ use contracts::auth::LoginRequest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
+use crate::common::{seed_user, test_config, test_context};
 
 /// Claims shaped like the ones the middleware attaches after verifying a token.
 fn claims(user_id: Uuid, session_id: Uuid) -> AccessClaims {
@@ -62,11 +62,8 @@ fn ids(sessions: &[contracts::auth::SessionResponse]) -> Vec<Uuid> {
         .collect()
 }
 
-#[tokio::test]
-async fn list_sessions_returns_active_sessions_newest_first() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "hunter2").await;
 
     let first = login(&pool, user_id, "alice@example.com").await;
@@ -97,11 +94,8 @@ async fn list_sessions_returns_active_sessions_newest_first() {
     assert_eq!(sessions[0].device_id.as_deref(), Some("test-device"));
 }
 
-#[tokio::test]
-async fn list_sessions_marks_only_the_current_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn list_sessions_marks_only_the_current_session(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "hunter2").await;
 
     let current = login(&pool, user_id, "bob@example.com").await;
@@ -126,11 +120,8 @@ async fn list_sessions_marks_only_the_current_session() {
     assert!(!other_entry.current);
 }
 
-#[tokio::test]
-async fn list_sessions_never_includes_another_users_sessions() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn list_sessions_never_includes_another_users_sessions(pool: PgPool) {
     let alice_id = seed_user(&pool, "alice@example.com", "hunter2").await;
     let bob_id = seed_user(&pool, "bob@example.com", "hunter2").await;
 
@@ -145,11 +136,8 @@ async fn list_sessions_never_includes_another_users_sessions() {
     assert!(!ids(&sessions).contains(&bobs_session));
 }
 
-#[tokio::test]
-async fn list_sessions_rejects_a_malformed_subject() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn list_sessions_rejects_a_malformed_subject(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "hunter2").await;
     let session_id = login(&pool, user_id, "carol@example.com").await;
 
@@ -169,11 +157,8 @@ async fn list_sessions_rejects_a_malformed_subject() {
     assert!(matches!(err, ApiError::InvalidAuth));
 }
 
-#[tokio::test]
-async fn revoke_session_ends_another_device_and_keeps_the_current_one() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn revoke_session_ends_another_device_and_keeps_the_current_one(pool: PgPool) {
     let user_id = seed_user(&pool, "dave@example.com", "hunter2").await;
 
     let other_device = login(&pool, user_id, "dave@example.com").await;
@@ -192,11 +177,8 @@ async fn revoke_session_ends_another_device_and_keeps_the_current_one() {
     assert_eq!(ids(&sessions), [current_device]);
 }
 
-#[tokio::test]
-async fn revoke_session_is_idempotent_for_the_owner() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn revoke_session_is_idempotent_for_the_owner(pool: PgPool) {
     let user_id = seed_user(&pool, "erin@example.com", "hunter2").await;
     let session_id = login(&pool, user_id, "erin@example.com").await;
 
@@ -210,11 +192,8 @@ async fn revoke_session_is_idempotent_for_the_owner() {
     assert!(!is_active(&pool, session_id).await);
 }
 
-#[tokio::test]
-async fn revoke_session_reports_an_unknown_session_as_not_found() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn revoke_session_reports_an_unknown_session_as_not_found(pool: PgPool) {
     let user_id = seed_user(&pool, "frank@example.com", "hunter2").await;
     let session_id = login(&pool, user_id, "frank@example.com").await;
 
@@ -226,11 +205,8 @@ async fn revoke_session_reports_an_unknown_session_as_not_found() {
     assert!(is_active(&pool, session_id).await);
 }
 
-#[tokio::test]
-async fn revoke_session_hides_another_users_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn revoke_session_hides_another_users_session(pool: PgPool) {
     let alice_id = seed_user(&pool, "alice@example.com", "hunter2").await;
     let bob_id = seed_user(&pool, "bob@example.com", "hunter2").await;
 
@@ -246,11 +222,8 @@ async fn revoke_session_hides_another_users_session() {
     assert!(is_active(&pool, bobs_session).await);
 }
 
-#[tokio::test]
-async fn revoke_session_rejects_a_malformed_subject() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn revoke_session_rejects_a_malformed_subject(pool: PgPool) {
     let user_id = seed_user(&pool, "grace@example.com", "hunter2").await;
     let session_id = login(&pool, user_id, "grace@example.com").await;
 

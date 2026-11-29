@@ -13,7 +13,9 @@ use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {
@@ -94,11 +96,8 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-#[tokio::test]
-async fn http_sessions_lists_the_current_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_sessions_lists_the_current_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -118,23 +117,16 @@ async fn http_sessions_lists_the_current_session() {
     assert!(sessions[0].expires_at.ends_with("+00:00"));
 }
 
-#[tokio::test]
-async fn http_sessions_requires_a_token() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn http_sessions_requires_a_token(pool: PgPool) {
     let resp = send(app(pool), "GET", "/api/v1/auth/sessions", None).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "missing_auth");
 }
 
-#[tokio::test]
-async fn http_sessions_omits_revoked_sessions() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -163,11 +155,8 @@ async fn http_sessions_omits_revoked_sessions() {
     assert_ne!(sessions[0].id, first_session.to_string());
 }
 
-#[tokio::test]
-async fn http_revoke_session_returns_204_and_ends_the_other_device() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -194,11 +183,8 @@ async fn http_revoke_session_returns_204_and_ends_the_other_device() {
     let _ = other_token;
 }
 
-#[tokio::test]
-async fn http_revoke_session_reports_unknown_ids_as_not_found() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_revoke_session_reports_unknown_ids_as_not_found(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -216,11 +202,8 @@ async fn http_revoke_session_reports_unknown_ids_as_not_found() {
     assert_eq!(body_json(resp).await["error"]["code"], "session_not_found");
 }
 
-#[tokio::test]
-async fn http_revoke_session_never_touches_another_users_session() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
@@ -243,11 +226,8 @@ async fn http_revoke_session_never_touches_another_users_session() {
     let _ = bob_token;
 }
 
-#[tokio::test]
-async fn http_revoke_session_returns_422_for_a_malformed_id() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_revoke_session_returns_422_for_a_malformed_id(pool: PgPool) {
     seed_user(&pool, "erin@example.com", "hunter2").await;
 
     let app = app(pool.clone());

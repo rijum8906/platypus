@@ -11,7 +11,9 @@ use contracts::auth::RegisterResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
-use crate::common::{reset, seed_user, serial, test_config, test_pool};
+use sqlx::PgPool;
+
+use crate::common::{seed_user, test_config};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {
@@ -22,12 +24,8 @@ fn app(pool: sqlx::PgPool) -> Router {
     router(state)
 }
 
-#[tokio::test]
-async fn http_register_returns_201_and_tokens() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn http_register_returns_201_and_tokens(pool: PgPool) {
     let body = json!({
         "name": "Frank",
         "email": "frank@example.com",
@@ -63,11 +61,8 @@ async fn http_register_returns_201_and_tokens() {
     assert_eq!(sessions, 1);
 }
 
-#[tokio::test]
-async fn http_register_returns_409_on_duplicate_email() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
     seed_user(&pool, "grace@example.com", "hunter2").await;
 
     let body = json!({
@@ -97,12 +92,8 @@ async fn http_register_returns_409_on_duplicate_email() {
     assert!(json["error"]["message"].is_string());
 }
 
-#[tokio::test]
-async fn http_register_returns_422_json_shape_on_empty_fields() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn http_register_returns_422_json_shape_on_empty_fields(pool: PgPool) {
     let body = json!({"name": "", "email": "", "username": "", "password": ""}).to_string();
     let resp = app(pool)
         .oneshot(

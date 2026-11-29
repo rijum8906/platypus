@@ -1,0 +1,11 @@
+# Test database for `#[sqlx::test]`.
+#
+# The macro needs a superuser connection to create (and drop) one throwaway
+# database per test. This points at the ephemeral test Postgres from
+# compose.test.yaml (port 5435), not the dev database in `.env` (port 5433).
+# Start it with `just test-db-up`.
+#
+# `DATABASE_URL` must already exist and the role must have CREATEDB; sqlx
+# creates sibling databases named `_sqlx_test_<n>` from it.
+[env]
+DATABASE_URL = "postgres://postgres:postgres@localhost:5435/auth_service_test"

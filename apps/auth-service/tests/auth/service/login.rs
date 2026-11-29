@@ -4,13 +4,12 @@ use auth_service::services::auth;
 use common::error::api::ApiError;
 use contracts::auth::LoginRequest;
 
-use crate::common::{reset, seed_user, serial, test_config, test_context, test_pool};
+use sqlx::PgPool;
 
-#[tokio::test]
-async fn login_succeeds_with_valid_credentials() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+use crate::common::{seed_user, test_config, test_context};
+
+#[sqlx::test]
+async fn login_succeeds_with_valid_credentials(pool: PgPool) {
     let uid = seed_user(&pool, "alice@example.com", "hunter2").await;
     let cfg = test_config();
 
@@ -39,11 +38,8 @@ async fn login_succeeds_with_valid_credentials() {
     assert_eq!(count, 1);
 }
 
-#[tokio::test]
-async fn login_rejects_wrong_password_with_401_semantics() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
+#[sqlx::test]
+async fn login_rejects_wrong_password_with_401_semantics(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "correct").await;
 
     let err = auth::login(
@@ -68,12 +64,8 @@ async fn login_rejects_wrong_password_with_401_semantics() {
     assert_eq!(count, 0);
 }
 
-#[tokio::test]
-async fn login_rejects_unknown_email_with_same_error() {
-    let _guard = serial().await;
-    let pool = test_pool().await;
-    reset(&pool).await;
-
+#[sqlx::test]
+async fn login_rejects_unknown_email_with_same_error(pool: PgPool) {
     let err = auth::login(
         &pool,
         &test_config(),

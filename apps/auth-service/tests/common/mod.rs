@@ -1,117 +1,26 @@
 //! Shared fixtures for the integration tests.
 //!
-//! Tests run against a real Postgres instance (the `auth-db-test` compose
-//! service on port 5435 by default) rather than mocks, so the SQL in the
-//! repositories is exercised for real. Because the database is shared and every
-//! test truncates it, tests must be serialised with [`serial`].
+//! Tests use [`sqlx::test`], which creates a fresh database per test,
+//! applies the crate's migrations to it, and drops it on exit (including on
+//! panic). Every test therefore sees an empty schema and its own fixtures, so
+//! the suite runs in parallel with no cross-test coordination — no truncation,
+//! no advisory locks, no shared mutable state.
 //!
-//! Connection settings come from `PG_*` variables, optionally loaded from
-//! `.env.test` in the crate root; missing values fall back to the compose
-//! defaults.
+//! `#[sqlx::test]` reads `DATABASE_URL`, set for all cargo commands by the
+//! workspace `.cargo/config.toml`. It points at the ephemeral test Postgres
+//! from `compose.test.yaml` (start it with `just test-db-up`); `sqlx` creates
+//! sibling databases named `_sqlx_test_<n>` from it, so that role needs
+//! `CREATEDB`. The database named in the URL must exist but is otherwise unused
+//! — tables here would not be visible to the tests.
 
 use std::{
     net::{IpAddr, Ipv4Addr},
-    sync::{Arc, OnceLock},
+    sync::Arc,
 };
 
 use argon2::password_hash::phc::SaltString;
 use auth_service::{config::Config, extractor::request_context::RequestContext};
-use sqlx::{Connection, PgConnection, PgPool, migrate::Migrator, postgres::PgPoolOptions};
-use tokio::sync::{Mutex, MutexGuard};
-
-/// Migrations baked into the test binary at compile time.
-pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
-
-/// Held for the duration of one test; dropping it releases the database lock.
-pub struct SerialGuard {
-    _local: MutexGuard<'static, ()>,
-    _conn: PgConnection,
-}
-
-/// Every test truncates the shared database in `reset`, so they must not run
-/// concurrently. Tests take this lock before touching the database.
-///
-/// Two locks are needed. The mutex orders tests inside this binary; the Postgres
-/// advisory lock, held on its own connection, also orders this binary against a
-/// second process using the same database (an IDE test runner beside
-/// `cargo test`), which the mutex cannot see. Releasing the connection at the end
-/// of the test releases the advisory lock.
-pub async fn serial() -> SerialGuard {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-
-    let local = LOCK.get_or_init(|| Mutex::new(())).lock().await;
-    dotenvy::from_filename(".env.test").ok();
-
-    let mut conn = PgConnection::connect(&database_url())
-        .await
-        .expect("test DB connection failed — is auth-db-test running?");
-
-    // `pg_advisory_lock` blocks until the key is free; the key is scoped to this
-    // database's server and must not collide with the application's own locks.
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(SERIAL_LOCK_KEY)
-        .execute(&mut conn)
-        .await
-        .expect("failed to acquire the test database lock");
-
-    SerialGuard {
-        _local: local,
-        _conn: conn,
-    }
-}
-
-/// Cross-process lock key, ASCII "authsess" as an `i64`.
-const SERIAL_LOCK_KEY: i64 = 0x6175_7468_7365_7373;
-
-/// Connection string for the test database, from `PG_*` with compose defaults.
-fn database_url() -> String {
-    format!(
-        "postgres://{}:{}@{}:{}/{}?sslmode=disable",
-        std::env::var("PG_USER").unwrap_or_else(|_| "postgres".into()),
-        std::env::var("PG_PASS").unwrap_or_else(|_| "postgres".into()),
-        std::env::var("PG_HOST").unwrap_or_else(|_| "localhost".into()),
-        std::env::var("PG_PORT").unwrap_or_else(|_| "5435".into()),
-        std::env::var("PG_DB").unwrap_or_else(|_| "auth_service_test".into()),
-    )
-}
-
-/// Connects to the test database and brings the schema up to date.
-///
-/// Tests must call [`serial`] first; this opens its own pool rather than reusing
-/// the advisory-lock connection.
-///
-/// Pool size is kept at two so a stalled test cannot exhaust the server's
-/// connection limit; the correctness of the suite does not depend on
-/// concurrency.
-///
-/// # Panics
-///
-/// Panics with an actionable message if the database is unreachable or a
-/// migration fails, since neither can be recovered from inside a test.
-pub async fn test_pool() -> PgPool {
-    dotenvy::from_filename(".env.test").ok();
-
-    let pool = PgPoolOptions::new()
-        .max_connections(2)
-        .connect(&database_url())
-        .await
-        .expect("test DB connection failed — is auth-db-test running?");
-
-    MIGRATOR.run(&pool).await.expect("migrations failed");
-    pool
-}
-
-/// Empties every table so each test starts from a known state.
-///
-/// `RESTART IDENTITY` keeps ids deterministic between tests and `CASCADE`
-/// follows the foreign keys from `profiles` and `sessions`.
-pub async fn reset(pool: &PgPool) {
-    // Order matters — profiles and sessions have FKs to users
-    sqlx::query("TRUNCATE sessions, profiles, users RESTART IDENTITY CASCADE")
-        .execute(pool)
-        .await
-        .unwrap();
-}
+use sqlx::PgPool;
 
 /// Configuration with fixed test secrets and short token lifetimes.
 ///
