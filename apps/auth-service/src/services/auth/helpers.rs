@@ -12,7 +12,6 @@ use chrono::Utc;
 use common::error::api::{ApiError, ApiResult};
 use rand::Rng;
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{config::Config, extractor::request_context::RequestContext, repositories, utils::jwt};
@@ -30,7 +29,7 @@ use crate::{config::Config, extractor::request_context::RequestContext, reposito
 ///   token fails. A signature failure leaves the new session unused until it
 ///   expires; there is no token that could reference it.
 pub async fn issue_token_pair(
-    pool: &PgPool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     config: &Arc<Config>,
     user_id: Uuid,
     ctx: &RequestContext,
@@ -40,7 +39,7 @@ pub async fn issue_token_pair(
     let refresh_expires = Utc::now() + chrono::Duration::seconds(config.refresh_token_ttl as i64);
 
     let session = repositories::session::insert(
-        pool,
+        tx,
         user_id,
         &refresh_hash,
         ctx.user_agent.as_deref(),

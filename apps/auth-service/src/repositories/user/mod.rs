@@ -16,7 +16,7 @@ use crate::models::User;
 /// `username` surfaces as a unique-constraint violation, which callers map to a
 /// conflict response.
 pub async fn insert(
-    pool: &PgPool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     email: &str,
     username: &str,
     password_hash: &str,
@@ -29,7 +29,7 @@ pub async fn insert(
     .bind(email)
     .bind(username)
     .bind(password_hash)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
 }
 

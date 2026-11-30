@@ -55,7 +55,9 @@ pub async fn register(
 ) -> ApiResult<RegisterResponse> {
     let email = req.email.trim().to_lowercase();
     let username = req.username.trim();
+    let name = req.name.trim();
 
+    // Validation
     let mut fields = Vec::new();
     if email.is_empty() {
         fields.push(FieldError::new("email", "must not be empty"));
@@ -66,21 +68,39 @@ pub async fn register(
     if req.password.is_empty() {
         fields.push(FieldError::new("password", "must not be empty"));
     }
+    if req.name.is_empty() {
+        fields.push(FieldError::new("name", "must not be empty"));
+    }
     if !fields.is_empty() {
         return Err(ApiError::Validation(fields));
     }
 
+    // Transaction
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
+
     let password_hash = hash_password(&req.password)
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to hash password: {e}")))?;
 
-    let user = repositories::user::insert(pool, &email, username, &password_hash)
+    let user = repositories::user::insert(&mut tx, &email, username, &password_hash)
         .await
         .map_err(|e| match e {
             sqlx::Error::Database(db) if db.is_unique_violation() => ApiError::AccountExists,
             e => ApiError::Internal(e.into()),
         })?;
 
-    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id, &ctx).await?;
+    repositories::profile::insert(&mut tx, user.id, name, name, None, None, "UTC")
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
+
+    // Issue tokens
+    let (access_token, refresh_token) = issue_token_pair(&mut tx, config, user.id, &ctx).await?;
+
+    tx.commit()
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
 
     Ok(RegisterResponse {
         access_token,
@@ -119,6 +139,7 @@ pub async fn login(
 ) -> ApiResult<LoginResponse> {
     let email = req.email.trim().to_lowercase();
 
+    // Validation
     let mut fields = Vec::new();
     if email.is_empty() {
         fields.push(FieldError::new("email", "must not be empty"));
@@ -130,6 +151,7 @@ pub async fn login(
         return Err(ApiError::Validation(fields));
     }
 
+    // Find User and Verify Password
     let user = repositories::user::find_by_email(pool, &email)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?
@@ -139,7 +161,18 @@ pub async fn login(
         return Err(ApiError::InvalidCredentials);
     }
 
-    let (access_token, refresh_token) = issue_token_pair(pool, config, user.id, &ctx).await?;
+    // Start Transaction
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
+
+    // Issue tokens
+    let (access_token, refresh_token) = issue_token_pair(&mut tx, config, user.id, &ctx).await?;
+
+    tx.commit()
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
 
     Ok(LoginResponse {
         access_token,

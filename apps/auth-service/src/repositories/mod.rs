@@ -7,5 +7,6 @@
 //! anything that knows what a request is. If a query needs one of those, the
 //! caller is in the wrong layer — see `services/` and `extractor/`.
 
+pub mod profile;
 pub mod session;
 pub mod user;

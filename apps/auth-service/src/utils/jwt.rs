@@ -8,24 +8,9 @@ use std::fmt::Display;
 
 use chrono::Duration;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use serde::{Deserialize, Serialize};
 use sqlx::types::{Uuid, chrono::Utc};
 
-/// Claims embedded in every access token.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AccessClaims {
-    /// Subject: the user id as a string.
-    pub sub: String,
-    /// Session id as a string; logout revokes exactly this session.
-    pub sid: String,
-    /// Expiry as a Unix timestamp in seconds.
-    pub exp: i64,
-    /// Issue time as a Unix timestamp in seconds.
-    pub iat: i64,
-    /// Token family marker, currently `"access"`. Refresh endpoints reject any
-    /// other value so a token cannot be replayed against the wrong flow.
-    pub kind: String,
-}
+use crate::middlewares::auth::AccessClaims;
 
 /// Families of token the service may issue.
 ///

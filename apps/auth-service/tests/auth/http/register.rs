@@ -112,5 +112,14 @@ async fn http_register_returns_422_json_shape_on_empty_fields(pool: PgPool) {
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(json["error"]["code"], "validation_failed");
-    assert_eq!(json["error"]["fields"].as_array().unwrap().len(), 3);
+    let fields = json["error"]["fields"].as_array().unwrap();
+    let field_names: Vec<&str> = fields
+        .iter()
+        .map(|f| f["field"].as_str().unwrap())
+        .collect();
+    assert!(field_names.contains(&"name"));
+    assert!(field_names.contains(&"email"));
+    assert!(field_names.contains(&"username"));
+    assert!(field_names.contains(&"password"));
+    assert_eq!(field_names.len(), 4);
 }

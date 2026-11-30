@@ -31,7 +31,7 @@ use crate::models::Session;
 /// `refresh_token_hash`.
 #[allow(clippy::too_many_arguments)]
 pub async fn insert(
-    pool: &PgPool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: Uuid,
     token_hash: &str,
     user_agent: Option<&str>,
@@ -54,7 +54,7 @@ pub async fn insert(
     .bind(IpNetwork::from(peer_ip))
     .bind(client_ip.map(IpNetwork::from))
     .bind(expires_at)
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
 }
 

@@ -117,6 +117,61 @@ async fn register_rejects_duplicate_username(pool: PgPool) {
     assert_eq!(count, 1);
 }
 
+/// A failure after the account insert must not leave a half-registered user
+/// behind: registration writes the account, profile, and session in one
+/// transaction, so the account insert has to roll back with the rest.
+#[sqlx::test]
+async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
+    // Failure injection: no value the request can carry is rejected by the
+    // schema (`profiles` is all unbounded TEXT, and the FK is satisfied by the
+    // account inserted in the same transaction), so a trigger is used to make
+    // the second write fail deterministically after the first succeeded.
+    sqlx::raw_sql(
+        r#"
+        CREATE FUNCTION reject_profile_insert() RETURNS trigger AS $$
+        BEGIN
+            RAISE EXCEPTION 'profile insert rejected for test';
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE TRIGGER reject_profile_insert
+            BEFORE INSERT ON profiles
+            FOR EACH ROW EXECUTE FUNCTION reject_profile_insert();
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("failure-injection trigger should be created");
+
+    let err = auth::register(
+        &pool,
+        &test_config(),
+        request("rollback@example.com", "rollback", "hunter2"),
+        test_context(),
+    )
+    .await
+    .expect_err("profile insert failure should fail registration");
+
+    assert!(matches!(err, ApiError::Internal(_)));
+
+    // Nothing from the failed attempt survived.
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let profiles: i64 = sqlx::query_scalar("SELECT count(*) FROM profiles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, 0, "account insert must roll back");
+    assert_eq!(profiles, 0);
+    assert_eq!(sessions, 0);
+}
+
 #[sqlx::test]
 async fn register_rejects_empty_fields(pool: PgPool) {
     let err = auth::register(
