@@ -84,5 +84,17 @@ pub async fn seed_user(pool: &PgPool, email: &str, password: &str) -> uuid::Uuid
     .await
     .unwrap();
 
+    let _ = sqlx::query(
+        "INSERT INTO profiles
+        (user_id, name, display_name)
+        VALUES ($1, $2, $3)
+        RETURNING id",
+    )
+    .bind(id)
+    .bind(username)
+    .bind(username)
+    .fetch_one(pool)
+    .await;
+
     id
 }

@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::RegisterResponse;
+use contracts::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -49,7 +49,7 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: RegisterResponse = serde_json::from_slice(&bytes).unwrap();
+    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(parsed.token_type, "Bearer");
     assert!(!parsed.access_token.is_empty());
     assert!(!parsed.refresh_token.is_empty());

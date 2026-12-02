@@ -10,8 +10,9 @@ use axum::{
     http::StatusCode,
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth::{
-    LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, SessionResponse,
+use contracts::{
+    auth::{LoginRequest, LoginResponse, RegisterRequest, SessionResponse},
+    profile::ProfileResponse,
 };
 use uuid::Uuid;
 
@@ -37,7 +38,7 @@ pub async fn register(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<RegisterRequest>,
-) -> ApiResult<(StatusCode, Json<RegisterResponse>)> {
+) -> ApiResult<(StatusCode, Json<LoginResponse>)> {
     let resp = services::auth::register(&state.db, &state.config, req, ctx).await?;
     Ok((StatusCode::CREATED, Json(resp)))
 }
@@ -127,4 +128,26 @@ pub async fn revoke_session(
 
     services::session::revoke_session(&state.db, claims, session_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /api/v1/auth/profile/{profile_id}
+///
+/// Get public profile informnation of an user
+///
+/// # Errors
+///
+/// - `422` ([`ApiError::Validation`]) when the path segment in not a UUID
+/// - `404` ([`ApiError::NotFound`]) when the request profile is not found
+/// - `500` when profile finding query fails (database error)
+pub async fn profile(
+    State(state): State<AppState>,
+    Path(profile_id): Path<String>,
+) -> ApiResult<Json<ProfileResponse>> {
+    let profile_id = Uuid::parse_str(&profile_id).map_err(|_| {
+        ApiError::Validation(vec![FieldError::new("profile_id", "not a valid UUID")])
+    })?;
+
+    Ok(Json(
+        services::profile::profile(&state.db, profile_id).await?,
+    ))
 }

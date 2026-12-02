@@ -315,7 +315,9 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 name = "contracts"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "serde",
+ "uuid",
 ]
 
 [[package]]

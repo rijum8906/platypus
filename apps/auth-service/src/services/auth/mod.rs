@@ -13,15 +13,18 @@ mod helpers;
 use std::sync::Arc;
 
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth::{LoginRequest, LoginResponse, RegisterRequest, RegisterResponse};
+use contracts::auth::{LoginRequest, LoginResponse, LoginUserResponse, RegisterRequest};
 use sqlx::PgPool;
 
 use crate::{
     config::Config,
     extractor::request_context::RequestContext,
-    repositories,
+    repositories::{self},
     services::auth::helpers::issue_token_pair,
-    utils::password::{hash_password, verify_password},
+    utils::{
+        self,
+        password::{hash_password, verify_password},
+    },
 };
 
 /// Creates an account and issues its first token pair.
@@ -52,7 +55,7 @@ pub async fn register(
     config: &Arc<Config>,
     req: RegisterRequest,
     ctx: RequestContext,
-) -> ApiResult<RegisterResponse> {
+) -> ApiResult<LoginResponse> {
     let email = req.email.trim().to_lowercase();
     let username = req.username.trim();
     let name = req.name.trim();
@@ -102,7 +105,14 @@ pub async fn register(
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
-    Ok(RegisterResponse {
+    let profile = utils::queries::get_user_profile(pool, user.id).await?;
+
+    Ok(LoginResponse {
+        user: LoginUserResponse {
+            display_name: profile.display_name,
+            username: user.username,
+            email: user.email,
+        },
         access_token,
         refresh_token,
         token_type: "Bearer".to_string(),
@@ -174,7 +184,14 @@ pub async fn login(
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
+    let profile = utils::queries::get_user_profile(pool, user.id).await?;
+
     Ok(LoginResponse {
+        user: LoginUserResponse {
+            display_name: profile.display_name,
+            username: user.username,
+            email: user.email,
+        },
         access_token,
         refresh_token,
         token_type: "Bearer".to_string(),

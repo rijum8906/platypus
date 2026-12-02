@@ -20,12 +20,27 @@ pub struct LoginRequest {
 /// it cannot be retrieved again after this response.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LoginResponse {
+    pub user: LoginUserResponse,
     /// Short-lived JWT for authenticated requests.
     pub access_token: String,
     /// Opaque, database-backed token used to obtain a new pair.
     pub refresh_token: String,
     /// Scheme the client should use in `Authorization`, currently `Bearer`.
     pub token_type: String,
+}
+
+/// User Info along with tokens in login response
+///
+/// Constains some `username` and `email`  from `users` table
+/// and `display_name` from `profiles` table
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LoginUserResponse {
+    /// Name to display everywhere in the ui
+    pub display_name: String,
+    /// username stored in `users` table
+    pub username: String,
+    /// email of the user from `users` table
+    pub email: String,
 }
 
 /// Account details submitted to the registration endpoint.
@@ -36,21 +51,6 @@ pub struct RegisterRequest {
     pub email: String,
     pub username: String,
     pub password: String,
-}
-
-/// Token pair returned once the account has been created.
-///
-/// Registration also logs the new account in, so the client receives the same
-/// pair a login would produce and does not need a second round trip. As with
-/// login, the refresh token is shown only once; the server keeps just a digest.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RegisterResponse {
-    /// Short-lived JWT for authenticated requests.
-    pub access_token: String,
-    /// Opaque, database-backed token used to obtain a new pair.
-    pub refresh_token: String,
-    /// Scheme the client should use in `Authorization`, currently `Bearer`.
-    pub token_type: String,
 }
 
 /// One active session, as returned by `GET /api/v1/auth/sessions`.
