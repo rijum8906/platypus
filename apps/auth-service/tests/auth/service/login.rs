@@ -2,7 +2,7 @@
 
 use auth_service::services::auth;
 use common::error::api::ApiError;
-use contracts::auth::LoginRequest;
+use contracts::auth_service::auth::LoginRequest;
 
 use sqlx::PgPool;
 
@@ -17,7 +17,8 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
         &pool,
         &cfg,
         LoginRequest {
-            email: "alice@example.com".into(),
+            username: None,
+            email: Some("alice@example.com".to_string()),
             password: "hunter2".into(),
         },
         test_context(),
@@ -39,6 +40,62 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn login_succeeds_with_username(pool: PgPool) {
+    let uid = seed_user(&pool, "alice@example.com", "Hunter2!").await;
+
+    let resp = auth::login(
+        &pool,
+        &test_config(),
+        LoginRequest {
+            username: Some("alice".to_string()),
+            email: None,
+            password: "Hunter2!".into(),
+        },
+        test_context(),
+    )
+    .await
+    .expect("login with username should succeed");
+
+    assert!(!resp.access_token.is_empty());
+    assert_eq!(resp.token_type, "Bearer");
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
+        .bind(uid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test]
+async fn login_rejects_missing_or_ambiguous_identifier(pool: PgPool) {
+    let cases = [
+        (None, None),
+        (
+            Some("alice".to_string()),
+            Some("alice@example.com".to_string()),
+        ),
+    ];
+
+    for (username, email) in cases {
+        let err = auth::login(
+            &pool,
+            &test_config(),
+            LoginRequest {
+                username,
+                email,
+                password: "Hunter2!".into(),
+            },
+            test_context(),
+        )
+        .await
+        .expect_err("missing or ambiguous identifier should fail");
+
+        assert!(matches!(err, ApiError::Validation(_)));
+    }
+}
+
+#[sqlx::test]
 async fn login_rejects_wrong_password_with_401_semantics(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "correct").await;
 
@@ -46,7 +103,8 @@ async fn login_rejects_wrong_password_with_401_semantics(pool: PgPool) {
         &pool,
         &test_config(),
         LoginRequest {
-            email: "bob@example.com".into(),
+            username: None,
+            email: Some("bob@example.com".into()),
             password: "wrong".into(),
         },
         test_context(),
@@ -70,7 +128,8 @@ async fn login_rejects_unknown_email_with_same_error(pool: PgPool) {
         &pool,
         &test_config(),
         LoginRequest {
-            email: "nobody@example.com".into(),
+            username: None,
+            email: Some("nobody@example.com".into()),
             password: "x".into(),
         },
         test_context(),

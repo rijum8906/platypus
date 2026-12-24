@@ -3,7 +3,7 @@
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
-use contracts::auth::RegisterRequest;
+use contracts::auth_service::auth::RegisterRequest;
 
 use sqlx::PgPool;
 
@@ -23,7 +23,7 @@ async fn register_creates_account_and_session(pool: PgPool) {
     let resp = auth::register(
         &pool,
         &test_config(),
-        request("erin@example.com", "erin", "hunter2"),
+        request("erin@example.com", "erin", "Hunter2!"),
         test_context(),
     )
     .await
@@ -41,9 +41,9 @@ async fn register_creates_account_and_session(pool: PgPool) {
             .unwrap();
     assert_eq!(email, "erin@example.com");
     assert_eq!(username, "erin");
-    assert_ne!(password_hash, "hunter2");
+    assert_ne!(password_hash, "Hunter2!");
     assert!(password_hash.starts_with("$argon2id$"));
-    assert!(verify_password("hunter2", &password_hash));
+    assert!(verify_password("Hunter2!", &password_hash));
 
     // Registration logged the account in: one session was issued.
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
@@ -54,22 +54,103 @@ async fn register_creates_account_and_session(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn register_normalises_email_and_username(pool: PgPool) {
-    auth::register(
+async fn register_rejects_invalid_email_and_username(pool: PgPool) {
+    let err = auth::register(
         &pool,
         &test_config(),
-        request("  Erin@Example.COM  ", "  erin  ", "hunter2"),
+        request("  Erin@Example.COM  ", "  erin  ", "Hunter2!"),
         test_context(),
     )
     .await
-    .expect("register should succeed");
+    .expect_err("invalid email and username should fail");
 
-    let (email, username): (String, String) = sqlx::query_as("SELECT email, username FROM users")
+    match err {
+        ApiError::Validation(fields) => {
+            let mut names: Vec<&str> = fields.iter().map(|f| f.field.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names, ["email", "username"]);
+        }
+        other => panic!("expected Validation, got {other:?}"),
+    }
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(email, "erin@example.com");
-    assert_eq!(username, "erin");
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn register_rejects_weak_passwords(pool: PgPool) {
+    let too_long = format!("Aa1!{}", "a".repeat(125));
+    let cases = [
+        ("short@example.com", "Aa1!abc".to_string()),
+        ("noupper@example.com", "aa1!aaaa".to_string()),
+        ("nolower@example.com", "AA1!AAAA".to_string()),
+        ("nodigit@example.com", "Aa!!aaaa".to_string()),
+        ("nospecial@example.com", "Aa1aaaaa".to_string()),
+        ("toolong@example.com", too_long),
+    ];
+
+    for (email, password) in cases {
+        let err = auth::register(
+            &pool,
+            &test_config(),
+            request(email, "validuser", &password),
+            test_context(),
+        )
+        .await
+        .expect_err("weak password should fail validation");
+
+        match err {
+            ApiError::Validation(fields) => {
+                assert!(
+                    fields.iter().any(|f| f.field == "password"),
+                    "expected a password error for {password:?}, got {fields:?}"
+                );
+            }
+            other => panic!("expected Validation for {password:?}, got {other:?}"),
+        }
+    }
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn register_rejects_invalid_usernames(pool: PgPool) {
+    let cases = ["ab", "Alice", "bad-name", "has space"];
+
+    for username in cases {
+        let err = auth::register(
+            &pool,
+            &test_config(),
+            request("user@example.com", username, "Hunter2!"),
+            test_context(),
+        )
+        .await
+        .expect_err("invalid username should fail validation");
+
+        match err {
+            ApiError::Validation(fields) => {
+                assert!(
+                    fields.iter().any(|f| f.field == "username"),
+                    "expected a username error for {username:?}, got {fields:?}"
+                );
+            }
+            other => panic!("expected Validation for {username:?}, got {other:?}"),
+        }
+    }
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test]
@@ -79,13 +160,13 @@ async fn register_rejects_duplicate_email(pool: PgPool) {
     let err = auth::register(
         &pool,
         &test_config(),
-        request("dup@example.com", "different", "hunter2"),
+        request("dup@example.com", "different", "Hunter2!"),
         test_context(),
     )
     .await
     .expect_err("duplicate email should fail");
 
-    assert!(matches!(err, ApiError::AccountExists));
+    assert!(matches!(err, ApiError::AccountAlreadyExists));
 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&pool)
@@ -102,13 +183,13 @@ async fn register_rejects_duplicate_username(pool: PgPool) {
     let err = auth::register(
         &pool,
         &test_config(),
-        request("new@example.com", "taken", "hunter2"),
+        request("new@example.com", "taken", "Hunter2!"),
         test_context(),
     )
     .await
     .expect_err("duplicate username should fail");
 
-    assert!(matches!(err, ApiError::AccountExists));
+    assert!(matches!(err, ApiError::AccountAlreadyExists));
 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
         .fetch_one(&pool)
@@ -146,7 +227,7 @@ async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
     let err = auth::register(
         &pool,
         &test_config(),
-        request("rollback@example.com", "rollback", "hunter2"),
+        request("rollback@example.com", "rollback", "Hunter2!"),
         test_context(),
     )
     .await
@@ -185,8 +266,10 @@ async fn register_rejects_empty_fields(pool: PgPool) {
 
     match err {
         ApiError::Validation(fields) => {
-            let names: Vec<&str> = fields.iter().map(|f| f.field.as_str()).collect();
-            assert_eq!(names, ["email", "username", "password"]);
+            let mut names: Vec<&str> = fields.iter().map(|f| f.field.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names, ["email", "password", "username"]);
         }
         other => panic!("expected Validation, got {other:?}"),
     }

@@ -5,7 +5,7 @@
 //! response status.
 
 use common::error::api::{ApiError, ApiResult};
-use contracts::profile::ProfileResponse;
+use contracts::auth_service::profile::ProfileResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -24,7 +24,7 @@ pub async fn profile(pool: &PgPool, profile_id: Uuid) -> ApiResult<ProfileRespon
     let profile = repositories::profile::find_by_id(pool, profile_id)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or(ApiError::NotFound(format!("profile {}", profile_id)))?;
 
     Ok(ProfileResponse {
         name: profile.name,

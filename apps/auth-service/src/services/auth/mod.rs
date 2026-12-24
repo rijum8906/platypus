@@ -13,9 +13,9 @@ mod helpers;
 use std::sync::Arc;
 
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth::{LoginRequest, LoginResponse, RegisterRequest, UserResponse};
+use contracts::auth_service::auth::{LoginRequest, LoginResponse, RegisterRequest, UserResponse};
 use sqlx::PgPool;
-
+use validator::Validate;
 use crate::{
     config::Config,
     extractor::request_context::RequestContext,
@@ -56,27 +56,7 @@ pub async fn register(
     req: RegisterRequest,
     ctx: RequestContext,
 ) -> ApiResult<LoginResponse> {
-    let email = req.email.trim().to_lowercase();
-    let username = req.username.trim();
-    let name = req.name.trim();
-
-    // Validation
-    let mut fields = Vec::new();
-    if email.is_empty() {
-        fields.push(FieldError::new("email", "must not be empty"));
-    }
-    if username.is_empty() {
-        fields.push(FieldError::new("username", "must not be empty"));
-    }
-    if req.password.is_empty() {
-        fields.push(FieldError::new("password", "must not be empty"));
-    }
-    if req.name.is_empty() {
-        fields.push(FieldError::new("name", "must not be empty"));
-    }
-    if !fields.is_empty() {
-        return Err(ApiError::Validation(fields));
-    }
+    req.validate()?;
 
     // Transaction
     let mut tx = pool
@@ -87,14 +67,16 @@ pub async fn register(
     let password_hash = hash_password(&req.password)
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to hash password: {e}")))?;
 
-    let user = repositories::user::insert(&mut tx, &email, username, &password_hash)
+    let user = repositories::user::insert(&mut tx, &req.email, &req.username, &password_hash)
         .await
         .map_err(|e| match e {
-            sqlx::Error::Database(db) if db.is_unique_violation() => ApiError::AccountExists,
+            sqlx::Error::Database(db) if db.is_unique_violation() => {
+                ApiError::AccountAlreadyExists
+            }
             e => ApiError::Internal(e.into()),
         })?;
 
-    repositories::profile::insert(&mut tx, user.id, name, name, None, None)
+    repositories::profile::insert(&mut tx, user.id, &req.name, &req.name, None, None)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
@@ -147,25 +129,20 @@ pub async fn login(
     req: LoginRequest,
     ctx: RequestContext,
 ) -> ApiResult<LoginResponse> {
-    let email = req.email.trim().to_lowercase();
-
-    // Validation
-    let mut fields = Vec::new();
-    if email.is_empty() {
-        fields.push(FieldError::new("email", "must not be empty"));
-    }
-    if req.password.is_empty() {
-        fields.push(FieldError::new("password", "must not be empty"));
-    }
-    if !fields.is_empty() {
-        return Err(ApiError::Validation(fields));
-    }
+    req.validate()?;
 
     // Find User and Verify Password
-    let user = repositories::user::find_by_email(pool, &email)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?
-        .ok_or(ApiError::InvalidCredentials)?;
+    let user = if let Some(email) = &req.email {
+        repositories::user::find_by_email(pool, email)
+            .await
+            .map_err(|e| ApiError::Internal(e.into()))?
+            .ok_or(ApiError::InvalidCredentials)?
+    } else {
+        repositories::user::find_by_username(pool, &req.username.unwrap())
+            .await
+            .map_err(|e| ApiError::Internal(e.into()))?
+            .ok_or(ApiError::InvalidCredentials)?
+    };
 
     if !verify_password(&req.password, &user.password_hash) {
         return Err(ApiError::InvalidCredentials);

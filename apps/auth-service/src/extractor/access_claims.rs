@@ -20,6 +20,6 @@ where
             .extensions
             .get::<AccessClaims>()
             .cloned()
-            .ok_or(ApiError::MissingAuth)
+            .ok_or(ApiError::MissingAuthorizationHeader)
     }
 }

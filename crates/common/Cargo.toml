@@ -19,7 +19,7 @@ dotenvy.workspace = true
 envy.workspace = true
 
 # Database
-sqlx.workspace = true
+sqlx = { workspace = true }
 
 # Async runtime
 tokio.workspace = true
@@ -31,3 +31,6 @@ tracing-subscriber.workspace = true
 # Errors
 anyhow.workspace = true
 thiserror.workspace = true
+
+# Validation
+validator.workspace = true

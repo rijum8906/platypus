@@ -8,7 +8,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::LoginResponse;
+use contracts::auth_service::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -112,7 +112,7 @@ async fn http_logout_without_a_token_returns_401(pool: PgPool) {
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(json["error"]["code"], "missing_auth");
+    assert_eq!(json["error"]["code"], "MISSING_AUTHORIZATION_HEADER");
     assert!(
         !is_revoked(&pool, "carol@example.com").await,
         "the session must stay active when logout is rejected"
@@ -132,6 +132,6 @@ async fn http_logout_with_a_garbage_token_returns_401(pool: PgPool) {
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(json["error"]["code"], "invalid_auth");
+    assert_eq!(json["error"]["code"], "INVALID_AUTH");
     assert!(!is_revoked(&pool, "dave@example.com").await);
 }

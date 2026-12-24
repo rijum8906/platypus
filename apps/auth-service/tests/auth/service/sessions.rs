@@ -4,7 +4,7 @@
 use auth_service::middlewares::auth::AccessClaims;
 use auth_service::services::{auth, session};
 use common::error::api::ApiError;
-use contracts::auth::LoginRequest;
+use contracts::auth_service::auth::LoginRequest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -27,7 +27,8 @@ async fn login(pool: &PgPool, user_id: Uuid, email: &str) -> Uuid {
         pool,
         &test_config(),
         LoginRequest {
-            email: email.into(),
+            username: None,
+            email: Some(email.into()),
             password: "hunter2".into(),
         },
         test_context(),
@@ -55,7 +56,7 @@ async fn is_active(pool: &PgPool, session_id: Uuid) -> bool {
     .unwrap()
 }
 
-fn ids(sessions: &[contracts::auth::SessionResponse]) -> Vec<Uuid> {
+fn ids(sessions: &[contracts::auth_service::auth::SessionResponse]) -> Vec<Uuid> {
     sessions
         .iter()
         .map(|session| Uuid::parse_str(&session.id).unwrap())

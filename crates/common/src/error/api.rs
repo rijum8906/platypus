@@ -1,249 +1,390 @@
-//! HTTP-facing errors.
-//!
-//! [`ApiError`] is the single error type returned by handlers and services. It
-//! knows its own status code and machine-readable code, so the response body is
-//! built in exactly one place ([`ApiError::into_response`]) and every endpoint
-//! produces the same shape:
-//!
-//! ```json
-//! { "error": { "code": "invalid_credentials", "message": "..." } }
-//! ```
-//!
-//! Validation failures add a `fields` array. 5xx responses never expose
-//! internal detail; the message is replaced with a generic one and the real
-//! error is logged.
+use axum::Json;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
-use axum::{
-    Json,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use serde::Serialize;
-use serde_json::json;
-
-/// Any error the API can return to a client.
-///
-/// Variants are grouped by the status they map to. Prefer the most specific
-/// variant: clients branch on `code`, so collapsing distinct cases loses
-/// information that is hard to recover later.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Error)]
 pub enum ApiError {
-    // ---- Input ----
-    /// Request body or query parameters failed validation (422).
-    #[error("validation failed")]
-    Validation(Vec<FieldError>),
-
-    /// Syntactically valid but semantically rejected request (400).
+    // ----- COMMON -----
     #[error("bad request: {0}")]
     BadRequest(String),
 
-    // ---- Credentials (401) ----
-    /// Wrong email or password — never says which (401).
-    #[error("missing or invalid credentials")]
+    #[error("validation failed")]
+    Validation(Vec<FieldError>),
+
+    #[error("{0} not found")]
+    NotFound(String),
+
+    #[error("internal error: {0}")]
+    Internal(anyhow::Error),
+
+    #[error("conflict: {0}")]
+    Conflict(String),
+
+    #[error("too many requests")]
+    TooManyRequests,
+
+    #[error("request timeout")]
+    RequestTimeout,
+
+    #[error("payload too large")]
+    PayloadTooLarge,
+
+    #[error("method not allowed")]
+    MethodNotAllowed,
+
+    #[error("unsupported media type")]
+    UnsupportedMediaType,
+
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
+
+    // ----- AUTH -----
+    #[error("invalid credentials")]
     InvalidCredentials,
 
-    /// No credentials were presented: missing `Authorization` header or
-    /// session cookie (401).
-    #[error("missing authentication")]
-    MissingAuth,
+    #[error("unauthorized")]
+    Unauthorized,
 
-    /// Credentials were presented but are unusable: malformed header, bad
-    /// signature, unknown token (401).
-    #[error("invalid authentication")]
+    #[error("missing authorization header")]
+    MissingAuthorizationHeader,
+
+    #[error("invalid auth")]
     InvalidAuth,
 
-    /// The token is well formed but past its `exp`; the client should refresh
-    /// rather than log out (401).
+    #[error("forbidden")]
+    Forbidden,
+    
+    #[error("account already exists")]
+    AccountAlreadyExists,
+
+    // ----- TOKEN -----
     #[error("token expired")]
     TokenExpired,
 
-    /// The token was logged out, rotated away, or blacklisted (401).
+    #[error("token not found")]
+    TokenNotFound,
+
     #[error("token revoked")]
     TokenRevoked,
 
-    /// A refresh token was used where an access token is required, or the
-    /// reverse (401).
-    #[error("invalid token type")]
-    InvalidTokenType,
-
-    // ---- Account state (403 / 409 / 423) ----
-    /// Too many failed logins; the account is temporarily locked (423).
-    #[error("account is locked")]
-    AccountLocked,
-
-    /// The account was disabled by an administrator or deleted (403).
-    #[error("account is disabled")]
-    AccountDisabled,
-
-    /// The address has not completed verification; the client should offer to
-    /// resend the mail (403).
-    #[error("email is not verified")]
-    EmailNotVerified,
-
-    /// The address is already registered (409).
-    #[error("account already exists")]
-    AccountExists,
-
-    // ---- Session / token management ----
-    /// The session is gone; the client must start a new login (401).
+    #[error("token invalid")]
+    TokenInvalid,
+    
+    // ----- SESSION -----
     #[error("session expired")]
     SessionExpired,
-
-    /// Logout of a session that does not exist (404).
+    
+    #[error("session invalid")]
+    SessionInvalid,
+    
     #[error("session not found")]
     SessionNotFound,
 
-    /// The per-user session limit was reached (409 or 429, depending on policy).
-    #[error("too many active sessions")]
-    TooManySessions,
+    // ----- INPUT -----
+    #[error("invalid json: {0}")]
+    InvalidJson(String),
 
-    // ---- Authorization (403) ----
-    /// Authenticated, but not allowed to perform this action (403).
-    #[error("you do not have permission to perform this action")]
-    Forbidden,
+    #[error("invalid query: {0}")]
+    InvalidQuery(String),
 
-    /// OAuth-style scope check failed (403).
-    #[error("insufficient scope")]
-    InsufficientScope {
-        /// Scope the endpoint requires, echoed for debugging.
-        required: &'static str,
-    },
+    #[error("missing header: {0}")]
+    MissingHeader(String),
 
-    // ---- Throttling ----
-    /// Rate limit exceeded (429).
-    #[error("too many requests")]
-    TooManyRequests {
-        /// Seconds the client should wait before retrying.
-        retry_after: u64,
-    },
-
-    // ---- Generic fallthroughs ----
-    /// The addressed resource does not exist (404).
-    #[error("not found")]
-    NotFound,
-
-    /// Unexpected server-side failure (500). The source is logged, never sent.
-    #[error("internal server error")]
-    Internal(#[from] anyhow::Error),
+    #[error("invalid header: {0}")]
+    InvalidHeader(String),
 }
 
-/// One failed field in a [`ApiError::Validation`] response.
-#[derive(Debug, Clone, Serialize)]
+impl ApiError {
+    /// HTTP status code for this error.
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            ApiError::BadRequest(_) | ApiError::Validation(_) => StatusCode::BAD_REQUEST,
+            ApiError::NotFound(_) => StatusCode::NOT_FOUND,
+            ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::Conflict(_) => StatusCode::CONFLICT,
+            ApiError::AccountAlreadyExists => StatusCode::CONFLICT,
+            ApiError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::RequestTimeout => StatusCode::REQUEST_TIMEOUT,
+            ApiError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            ApiError::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
+            ApiError::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ApiError::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+
+            ApiError::InvalidCredentials
+            | ApiError::Unauthorized
+            | ApiError::MissingAuthorizationHeader
+            | ApiError::InvalidAuth
+            | ApiError::SessionInvalid
+            | ApiError::SessionNotFound
+            | ApiError::SessionExpired
+            | ApiError::TokenExpired
+            | ApiError::TokenNotFound
+            | ApiError::TokenRevoked
+            | ApiError::TokenInvalid => StatusCode::UNAUTHORIZED,
+
+            ApiError::Forbidden => StatusCode::FORBIDDEN,
+
+            ApiError::InvalidJson(_)
+            | ApiError::InvalidQuery(_)
+            | ApiError::MissingHeader(_)
+            | ApiError::InvalidHeader(_) => StatusCode::BAD_REQUEST,
+        }
+    }
+
+    /// Stable, machine-readable error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ApiError::BadRequest(_) => "BAD_REQUEST",
+            ApiError::Validation(_) => "VALIDATION_FAILED",
+            ApiError::NotFound(_) => "NOT_FOUND",
+            ApiError::Internal(_) => "INTERNAL_SERVER_ERROR",
+            ApiError::Conflict(_) => "CONFLICT",
+            ApiError::AccountAlreadyExists => "ACCOUNT_ALREADY_EXISTS",
+            ApiError::TooManyRequests => "TOO_MANY_REQUESTS",
+            ApiError::RequestTimeout => "REQUEST_TIMEOUT",
+            ApiError::PayloadTooLarge => "PAYLOAD_TOO_LARGE",
+            ApiError::MethodNotAllowed => "METHOD_NOT_ALLOWED",
+            ApiError::UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE",
+            ApiError::ServiceUnavailable(_) => "SERVICE_UNAVAILABLE",
+            ApiError::InvalidCredentials => "INVALID_CREDENTIALS",
+            ApiError::Unauthorized => "UNAUTHORIZED",
+            ApiError::MissingAuthorizationHeader => "MISSING_AUTHORIZATION_HEADER",
+            ApiError::InvalidAuth => "INVALID_AUTH",
+            ApiError::Forbidden => "FORBIDDEN",
+            ApiError::SessionExpired => "SESSION_EXPIRED",
+            ApiError::SessionNotFound => "SESSION_NOT_FOUND",
+            ApiError::SessionInvalid => "SESSION_INVALID",
+            ApiError::TokenExpired => "TOKEN_EXPIRED",
+            ApiError::TokenNotFound => "TOKEN_NOT_FOUND",
+            ApiError::TokenRevoked => "TOKEN_REVOKED",
+            ApiError::TokenInvalid => "TOKEN_INVALID",
+            ApiError::InvalidJson(_) => "INVALID_JSON",
+            ApiError::InvalidQuery(_) => "INVALID_QUERY",
+            ApiError::MissingHeader(_) => "MISSING_HEADER",
+            ApiError::InvalidHeader(_) => "INVALID_HEADER",
+        }
+    }
+
+    /// Message shown to the client. Server errors are masked.
+    fn client_message(&self) -> String {
+        if self.status_code().is_server_error() {
+            "Unexpected error occurred. Please try again later.".to_string()
+        } else {
+            self.to_string()
+        }
+    }
+
+    /// Build the JSON error body manually (useful for non-axum contexts/tests).
+    pub fn body(&self) -> serde_json::Value {
+        serde_json::json!({
+            "error": {
+                "code": self.code(),
+                "message": self.client_message(),
+                "details": match self {
+                    ApiError::Validation(fields) => Some(fields),
+                    _ => None,
+                }
+            }
+        })
+    }
+
+    // ----- convenience constructors -----
+
+    #[track_caller]
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        let msg = e.to_string();
+        let loc = std::panic::Location::caller();
+        tracing::error!(
+            error = %msg,
+            file = loc.file(),
+            line = loc.line(),
+            "internal error"
+        );
+        ApiError::Internal(anyhow::anyhow!(msg))
+    }
+
+    #[track_caller]
+    pub fn bad_request(e: impl std::fmt::Display) -> Self {
+        ApiError::BadRequest(e.to_string())
+    }
+
+    #[track_caller]
+    pub fn not_found(resource: impl std::fmt::Display) -> Self {
+        ApiError::NotFound(resource.to_string())
+    }
+
+    #[track_caller]
+    pub fn conflict(e: impl std::fmt::Display) -> Self {
+        ApiError::Conflict(e.to_string())
+    }
+
+    #[track_caller]
+    pub fn unavailable(e: impl std::fmt::Display) -> Self {
+        ApiError::ServiceUnavailable(e.to_string())
+    }
+}
+
+impl std::fmt::Display for FieldError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.field, self.message)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FieldError {
-    /// Field name as the client sent it, e.g. `email`.
     pub field: String,
-    /// Human-readable reason the value was rejected.
     pub message: String,
 }
 
 impl FieldError {
-    /// Builds a field error from anything string-like.
     pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             field: field.into(),
             message: message.into(),
         }
     }
+
+    pub fn required(field: impl Into<String>) -> Self {
+        Self::new(field, "this field is required")
+    }
+
+    pub fn invalid(field: impl Into<String>, msg: impl Into<String>) -> Self {
+        Self::new(field, msg)
+    }
+
+    pub fn too_long(field: impl Into<String>, max: usize) -> Self {
+        Self::new(field, format!("must be at most {max} characters"))
+    }
+
+    pub fn too_short(field: impl Into<String>, min: usize) -> Self {
+        Self::new(field, format!("must be at least {min} characters"))
+    }
 }
 
-impl ApiError {
-    /// Status code returned to the client for this variant.
-    fn status(&self) -> StatusCode {
-        use StatusCode as S;
-        match self {
-            ApiError::Validation(_) => S::UNPROCESSABLE_ENTITY,
-            ApiError::BadRequest(_) => S::BAD_REQUEST,
+#[derive(Serialize)]
+struct ErrorEnvelope {
+    error: ErrorBody,
+}
 
-            ApiError::InvalidCredentials
-            | ApiError::MissingAuth
-            | ApiError::InvalidAuth
-            | ApiError::TokenExpired
-            | ApiError::TokenRevoked
-            | ApiError::InvalidTokenType
-            | ApiError::SessionExpired => S::UNAUTHORIZED,
-
-            ApiError::AccountLocked => S::LOCKED, // 423
-            ApiError::AccountDisabled
-            | ApiError::EmailNotVerified
-            | ApiError::Forbidden
-            | ApiError::InsufficientScope { .. } => S::FORBIDDEN,
-
-            ApiError::AccountExists => S::CONFLICT,
-            ApiError::SessionNotFound => S::NOT_FOUND,
-            ApiError::TooManySessions => S::CONFLICT,
-            ApiError::TooManyRequests { .. } => S::TOO_MANY_REQUESTS,
-            ApiError::NotFound => S::NOT_FOUND,
-            ApiError::Internal(_) => S::INTERNAL_SERVER_ERROR,
-        }
-    }
-
-    /// Stable, machine-readable identifier for this variant.
-    ///
-    /// These strings are part of the API contract: clients branch on them, so
-    /// renaming one is a breaking change.
-    fn code(&self) -> &'static str {
-        match self {
-            ApiError::Validation(_) => "validation_failed",
-            ApiError::BadRequest(_) => "bad_request",
-            ApiError::InvalidCredentials => "invalid_credentials",
-            ApiError::MissingAuth => "missing_auth",
-            ApiError::InvalidAuth => "invalid_auth",
-            ApiError::TokenExpired => "token_expired",
-            ApiError::TokenRevoked => "token_revoked",
-            ApiError::InvalidTokenType => "invalid_token_type",
-            ApiError::AccountLocked => "account_locked",
-            ApiError::AccountDisabled => "account_disabled",
-            ApiError::EmailNotVerified => "email_not_verified",
-            ApiError::AccountExists => "account_exists",
-            ApiError::SessionExpired => "session_expired",
-            ApiError::SessionNotFound => "session_not_found",
-            ApiError::TooManySessions => "too_many_sessions",
-            ApiError::Forbidden => "forbidden",
-            ApiError::InsufficientScope { .. } => "insufficient_scope",
-            ApiError::TooManyRequests { .. } => "too_many_requests",
-            ApiError::NotFound => "not_found",
-            ApiError::Internal(_) => "internal_error",
-        }
-    }
+#[derive(Serialize)]
+struct ErrorBody {
+    code: &'static str,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<Vec<FieldError>>,
 }
 
 impl IntoResponse for ApiError {
-    /// Renders the error and logs it at a severity matching its status.
     fn into_response(self) -> Response {
-        // Log 5xx with full context; log 4xx at debug (they're expected).
-        match &self {
-            ApiError::Internal(e) => tracing::error!(error = ?e, "internal error"),
-            other => tracing::debug!(error = %other, "client error"),
+        if let ApiError::Internal(ref err) = self {
+            tracing::error!(error = %err, "internal server error");
         }
 
-        let status = self.status();
-
-        // 5xx: never expose internal detail to the client.
-        let message = if status.is_server_error() {
-            "An unexpected error occurred. Please try again later.".to_string()
-        } else {
-            self.to_string()
+        let status = self.status_code();
+        let body = ErrorEnvelope {
+            error: ErrorBody {
+                code: self.code(),
+                message: self.client_message(),
+                details: match &self {
+                    ApiError::Validation(fields) => Some(fields.clone()),
+                    _ => None,
+                },
+            },
         };
 
-        let body = match &self {
-            ApiError::Validation(fields) => json!({
-                "error": {
-                    "code": self.code(),
-                    "message": message,
-                    "fields": fields,
-                }
-            }),
-            _ => json!({
-                "error": {
-                    "code": self.code(),
-                    "message": message,
-                }
-            }),
-        };
+        let mut res = (status, Json(body)).into_response();
 
-        (status, Json(body)).into_response()
+        if status == StatusCode::UNAUTHORIZED {
+            res.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+
+        res
     }
 }
 
-/// Convenience alias for handler and service results.
-pub type ApiResult<T> = std::result::Result<T, ApiError>;
+impl From<ApiError> for StatusCode {
+    fn from(e: ApiError) -> Self {
+        e.status_code()
+    }
+}
+
+pub type ApiResult<T = ()> = Result<T, ApiError>;
+
+// ----- From conversions -----
+
+impl From<std::io::Error> for ApiError {
+    fn from(e: std::io::Error) -> Self {
+        ApiError::internal(e)
+    }
+}
+
+impl From<serde_json::Error> for ApiError {
+    fn from(e: serde_json::Error) -> Self {
+        if e.is_data() {
+            ApiError::BadRequest(e.to_string())
+        } else {
+            ApiError::InvalidJson(e.to_string())
+        }
+    }
+}
+
+impl From<axum::extract::rejection::JsonRejection> for ApiError {
+    fn from(e: axum::extract::rejection::JsonRejection) -> Self {
+        use axum::extract::rejection::JsonRejection;
+        match e {
+            JsonRejection::JsonDataError(e) => {
+                ApiError::Validation(vec![FieldError::new("body", e.body_text())])
+            }
+            JsonRejection::JsonSyntaxError(e) => ApiError::InvalidJson(e.body_text()),
+            other => ApiError::BadRequest(other.body_text()),
+        }
+    }
+}
+
+impl From<axum::extract::rejection::QueryRejection> for ApiError {
+    fn from(e: axum::extract::rejection::QueryRejection) -> Self {
+        ApiError::InvalidQuery(e.body_text())
+    }
+}
+
+impl From<axum::extract::rejection::PathRejection> for ApiError {
+    fn from(e: axum::extract::rejection::PathRejection) -> Self {
+        ApiError::BadRequest(e.body_text())
+    }
+}
+
+impl From<validator::ValidationErrors> for ApiError {
+    fn from(errs: validator::ValidationErrors) -> Self {
+        let fields = errs
+            .field_errors()
+            .into_iter()
+            .flat_map(|(field, errors)| {
+                errors.iter().map(move |e| {
+                    let message = e
+                        .message
+                        .as_ref()
+                        .map(|c| c.to_string())
+                        .unwrap_or_else(|| e.code.to_string());
+                    FieldError::new(field.to_string(), message)
+                })
+            })
+            .collect();
+        ApiError::Validation(fields)
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        match e {
+            sqlx::Error::RowNotFound => ApiError::NotFound("resource".into()),
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+                ApiError::Conflict("unique constraint violated".into())
+            }
+            other => ApiError::internal(other),
+        }
+    }
+}

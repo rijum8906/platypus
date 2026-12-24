@@ -46,6 +46,7 @@ chrono.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tokio-util.workspace = true
 uuid.workspace = true
+validator.workspace = true
 
 # Logging
 tracing.workspace = true

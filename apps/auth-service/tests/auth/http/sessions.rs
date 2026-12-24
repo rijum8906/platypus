@@ -8,7 +8,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::{LoginResponse, SessionResponse};
+use contracts::auth_service::auth::{LoginResponse, SessionResponse};
 use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -119,7 +119,10 @@ async fn http_sessions_requires_a_token(pool: PgPool) {
     let resp = send(app(pool), "GET", "/api/v1/auth/sessions", None).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(body_json(resp).await["error"]["code"], "missing_auth");
+    assert_eq!(
+        body_json(resp).await["error"]["code"],
+        "MISSING_AUTHORIZATION_HEADER"
+    );
 }
 
 #[sqlx::test]
@@ -195,8 +198,8 @@ async fn http_revoke_session_reports_unknown_ids_as_not_found(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await["error"]["code"], "session_not_found");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"]["code"], "SESSION_NOT_FOUND");
 }
 
 #[sqlx::test]
@@ -217,14 +220,14 @@ async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await["error"]["code"], "session_not_found");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"]["code"], "SESSION_NOT_FOUND");
     assert!(is_active(&pool, bobs_session).await);
     let _ = bob_token;
 }
 
 #[sqlx::test]
-async fn http_revoke_session_returns_422_for_a_malformed_id(pool: PgPool) {
+async fn http_revoke_session_returns_400_for_a_malformed_id(pool: PgPool) {
     seed_user(&pool, "erin@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -238,9 +241,9 @@ async fn http_revoke_session_returns_422_for_a_malformed_id(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
     let json = body_json(resp).await;
-    assert_eq!(json["error"]["code"], "validation_failed");
-    assert_eq!(json["error"]["fields"][0]["field"], "session_id");
+    assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
+    assert_eq!(json["error"]["details"][0]["field"], "session_id");
 }

@@ -7,5 +7,4 @@
 //!
 //! Each resource lives in its own module so routes and payloads stay paired.
 
-pub mod auth;
-pub mod profile;
+pub mod auth_service;

@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::LoginResponse;
+use contracts::auth_service::auth::LoginResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -69,6 +69,6 @@ async fn http_login_returns_401_json_shape_on_bad_password(pool: PgPool) {
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
 
     // Lock in the error contract shape
-    assert_eq!(json["error"]["code"], "invalid_credentials");
+    assert_eq!(json["error"]["code"], "INVALID_CREDENTIALS");
     assert!(json["error"]["message"].is_string());
 }

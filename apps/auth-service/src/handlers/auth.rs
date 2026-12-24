@@ -4,22 +4,19 @@
 //! validated JSON body, call the corresponding service function, and let
 //! [`common::error::api::ApiError`] render the error response. No business rules belong in this file.
 
+use crate::{
+    extractor::request_context::RequestContext, middlewares::auth::AccessClaims, services,
+    state::AppState,
+};
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::{
-    auth::{LoginRequest, LoginResponse, RegisterRequest, SessionResponse},
-    profile::ProfileResponse,
-};
+use contracts::auth_service::auth::{LoginRequest, LoginResponse, RegisterRequest, SessionResponse};
+use contracts::auth_service::profile::ProfileResponse;
 use uuid::Uuid;
-
-use crate::{
-    extractor::request_context::RequestContext, middlewares::auth::AccessClaims, services,
-    state::AppState,
-};
 
 /// `POST /api/v1/auth/register`
 ///

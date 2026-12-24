@@ -12,12 +12,12 @@
 
 use chrono::{DateTime, Utc};
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth::SessionResponse;
+use contracts::auth_service::auth::SessionResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{middlewares::auth::AccessClaims, repositories};
 use crate::repositories::session::OrderBy;
+use crate::{middlewares::auth::AccessClaims, repositories};
 
 /// Reads the caller's user id from a verified token.
 ///
