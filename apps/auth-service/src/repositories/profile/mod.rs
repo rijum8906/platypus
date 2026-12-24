@@ -66,6 +66,12 @@ pub async fn find_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Optio
     .await
 }
 
+/// Permanently removes a profile row and returns the number of rows deleted.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the delete. An unknown id returns
+/// `Ok(0)`.
 pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     let res = sqlx::query("DELETE FROM profiles WHERE id = $1")
     .bind(id)

@@ -10,12 +10,16 @@ use sqlx::Type;
 use sqlx::types::ipnetwork::IpNetwork;
 use uuid::Uuid;
 
+/// Lifecycle state of a user account, stored in `users.status`.
 #[derive(Debug, Type, Default)]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum UserStatus {
+    /// Account is usable and may log in.
     #[default]
     Active,
+    /// Account is blocked by an administrator; it cannot log in.
     Suspended,
+    /// Account is marked for deletion.
     Deleted,
 }
 
@@ -29,6 +33,7 @@ pub struct User {
     /// Argon2 PHC string (`$argon2id$v=19$...`), never the plaintext password.
     pub password_hash: String,
 
+    /// Current lifecycle state of the account.
     pub status: UserStatus,
 
     pub email_verified_at: Option<DateTime<Utc>>,
@@ -90,32 +95,53 @@ pub struct Session {
     pub updated_at: DateTime<Utc>,
 }
 
+/// A row from the `tokens` table.
+///
+/// Stores single-use, scoped tokens (email verification, password reset). Only
+/// the digest of the token is kept, never the value sent to the user.
 #[derive(Debug, FromRow)]
 pub struct Token {
     pub id: Uuid,
+    /// Owning user; foreign key into `users`.
     pub user_id: Uuid,
 
+    /// Which flow this token was issued for; only that flow accepts it.
     pub scope: TokenScope,
+    /// Hash of the token value handed to the user.
     pub token_hash: String,
 
+    /// Hard expiry; a token past this time is rejected.
     pub expires_at: DateTime<Utc>,
+    /// Set the first time the token is redeemed; a set value means it cannot
+    /// be used again.
     pub used_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
+/// Purpose a single-use [`Token`] was issued for.
 #[derive(Debug, Type)]
 pub enum TokenScope {
+    /// Confirms the user's email address.
     EmailVerification,
-    PasswordReset
+    /// Lets the user set a new password.
+    PasswordReset,
 }
 
+/// A row from the `oauth_accounts` table.
+///
+/// Links a user account to an external identity provider. One user may have
+/// several rows, one per provider.
 #[derive(Debug, FromRow)]
 pub struct OauthAccount {
     pub id: Uuid,
+    /// Owning user; foreign key into `users`.
     pub user_id: Uuid,
 
+    /// Provider name, e.g. `google`.
     pub provider: String,
+    /// The user's id at the provider, unique within that provider.
     pub provider_user_id: String,
+    /// Email reported by the provider, if the provider shares it.
     pub provider_email: Option<String>,
 
     pub created_at: DateTime<Utc>,

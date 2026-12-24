@@ -20,6 +20,7 @@ pub struct LoginRequest {
 /// it cannot be retrieved again after this response.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LoginResponse {
+    /// Summary of the authenticated user (`username`, `email`, `display_name`).
     pub user: UserResponse,
     /// Short-lived JWT for authenticated requests.
     pub access_token: String,
