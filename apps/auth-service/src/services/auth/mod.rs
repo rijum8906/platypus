@@ -13,7 +13,7 @@ mod helpers;
 use std::sync::Arc;
 
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth::{LoginRequest, LoginResponse, LoginUserResponse, RegisterRequest};
+use contracts::auth::{LoginRequest, LoginResponse, RegisterRequest, UserResponse};
 use sqlx::PgPool;
 
 use crate::{
@@ -94,7 +94,7 @@ pub async fn register(
             e => ApiError::Internal(e.into()),
         })?;
 
-    repositories::profile::insert(&mut tx, user.id, name, name, None, None, "UTC")
+    repositories::profile::insert(&mut tx, user.id, name, name, None, None)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
@@ -108,7 +108,7 @@ pub async fn register(
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
     Ok(LoginResponse {
-        user: LoginUserResponse {
+        user: UserResponse {
             display_name: profile.display_name,
             username: user.username,
             email: user.email,
@@ -128,7 +128,7 @@ pub async fn register(
 ///
 /// # Flow
 ///
-/// 1. Normalise the email and collect empty fields into one validation error.
+/// 1. Normalize the email and collect empty fields into one validation error.
 /// 2. Look up the user by email; an unknown email fails the same way as a wrong
 ///    password.
 /// 3. Verify the password against the stored Argon2 hash.
@@ -187,7 +187,7 @@ pub async fn login(
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
     Ok(LoginResponse {
-        user: LoginUserResponse {
+        user: UserResponse {
             display_name: profile.display_name,
             username: user.username,
             email: user.email,

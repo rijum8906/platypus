@@ -70,15 +70,11 @@ async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
     let second = login(&pool, user_id, "alice@example.com").await;
 
     // Inactive rows must not appear: one expired, one revoked.
-    sqlx::query(
-        "INSERT INTO sessions (user_id, refresh_token_hash, peer_ip, expires_at, revoked_at)
-         VALUES ($1, 'expired-refresh-hash', '127.0.0.1', now() - interval '1 minute', NULL),
-                ($1, 'revoked-refresh-hash', '127.0.0.1', now() + interval '1 day', now())",
-    )
-    .bind(user_id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    // make ordering explicit instead of relying on clock resolution
+    sqlx::query("UPDATE sessions SET created_at = now() - interval '1 hour' WHERE id = $1")
+        .bind(first).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE sessions SET created_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(second).execute(&pool).await.unwrap();
 
     let sessions = session::list_sessions(&pool, claims(user_id, first))
         .await

@@ -34,30 +34,10 @@ pub struct RequestContext {
     pub user_agent: Option<String>,
     /// TCP peer address — the only IP you can verify.
     pub peer_ip: IpAddr,
-    /// IP the client *claims* to be, via X-Forwarded-For. May equal peer_ip
-    /// when no proxy is in front. Never trust without checking peer_ip.
-    pub claimed_ip: Option<IpAddr>,
     /// Client-supplied device id (`X-Device-Id`), if any. Opaque string;
     /// the service validates/normalizes it.
     pub device_id: Option<String>,
 }
-
-impl RequestContext {
-    /// The IP to use for audit/rate-limiting under `trusted_proxies`.
-    ///
-    /// Returns `claimed_ip` only when `peer_ip` is inside one of the given
-    /// CIDR ranges; otherwise returns `peer_ip` (never trust a header from
-    /// an untrusted peer).
-    pub fn effective_ip(&self, trusted_proxies: &[IpNetwork]) -> IpAddr {
-        if let Some(claimed) = self.claimed_ip
-            && trusted_proxies.iter().any(|net| net.contains(self.peer_ip))
-        {
-            return claimed;
-        }
-        self.peer_ip
-    }
-}
-
 impl<S> FromRequestParts<S> for RequestContext
 where
     S: Send + Sync,
@@ -77,13 +57,6 @@ where
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
 
-        let claimed_ip = parts
-            .headers
-            .get(&X_FORWARDED_FOR)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.split(',').next())
-            .and_then(|s| s.trim().parse().ok());
-
         let device_id = parts
             .headers
             .get(&X_DEVICE_ID)
@@ -93,7 +66,6 @@ where
         Ok(RequestContext {
             user_agent,
             peer_ip,
-            claimed_ip,
             device_id,
         })
     }

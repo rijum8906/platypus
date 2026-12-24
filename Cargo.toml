@@ -45,7 +45,9 @@ url = "2.5.9"
 # Async runtime & shared types
 chrono = { version = "0.4.45", features = ["serde"] }
 tokio = { version = "1.54.1", features = ["macros"] }
+tokio-util = "0.7.20"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
+validator = "0.21.0"
 
 # Logging
 tracing = "0.1.44"

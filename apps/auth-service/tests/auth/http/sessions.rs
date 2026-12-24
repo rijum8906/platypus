@@ -19,10 +19,7 @@ use crate::common::{seed_user, test_config};
 
 /// Builds the production router against `pool` and test configuration.
 fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState {
-        db: pool,
-        config: test_config(),
-    };
+    let state = AppState::new(pool, test_config());
     router(state)
 }
 

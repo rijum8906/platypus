@@ -45,7 +45,6 @@ pub async fn issue_token_pair(
         ctx.user_agent.as_deref(),
         ctx.device_id.as_deref(),
         ctx.peer_ip,
-        ctx.claimed_ip,
         refresh_expires,
     )
     .await

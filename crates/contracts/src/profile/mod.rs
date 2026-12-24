@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProfileResponse {
     pub name: String,
-    pub bio: Option<String>,
+    pub about: Option<String>,
     pub avatar_url: Option<String>,
-    pub timezone: String,
 }

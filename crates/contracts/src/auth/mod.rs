@@ -20,7 +20,7 @@ pub struct LoginRequest {
 /// it cannot be retrieved again after this response.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LoginResponse {
-    pub user: LoginUserResponse,
+    pub user: UserResponse,
     /// Short-lived JWT for authenticated requests.
     pub access_token: String,
     /// Opaque, database-backed token used to obtain a new pair.
@@ -34,7 +34,7 @@ pub struct LoginResponse {
 /// Constains some `username` and `email`  from `users` table
 /// and `display_name` from `profiles` table
 #[derive(Debug, Serialize, Deserialize)]
-pub struct LoginUserResponse {
+pub struct UserResponse {
     /// Name to display everywhere in the ui
     pub display_name: String,
     /// username stored in `users` table
@@ -48,8 +48,11 @@ pub struct LoginUserResponse {
 pub struct RegisterRequest {
     /// Profile name for the new account; registration does not persist it yet.
     pub name: String,
+    /// Email of the new account
     pub email: String,
+    /// Username of the new account
     pub username: String,
+    /// Password
     pub password: String,
 }
 

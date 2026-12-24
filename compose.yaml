@@ -26,20 +26,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: auth_service
+    healthcheck: *postgres-healthcheck
     volumes:
-      - auth-db-data:/var/lib/postgresql/data
-    healthcheck: *postgres-healthcheck
-    networks: [backend]
+      - auth-db_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    ports:
+      - "5433:5432"
 
-  auth-db-test:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: auth_service_test
-    healthcheck: *postgres-healthcheck
-    networks: [backend]
 
   # ---------------------------------------------------------------------------
   # Redis — not needed yet; uncomment when the first service uses it.
@@ -95,12 +89,16 @@ services:
       timeout: 3s
       retries: 5
       start_period: 20s
-    networks: [backend, frontend]
+    networks:
+      - backend
+      - frontend
+    ports:
+      - "3001:3001"
 
 # =============================================================================
 volumes:
-  auth-db-data:
-  # redis-data:
+  auth-db_data:
+  # redis-data
 
 networks:
   backend:
