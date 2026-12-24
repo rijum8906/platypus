@@ -63,6 +63,14 @@ pub async fn find_by_email(pool: &PgPool, email: &str) -> sqlx::Result<Option<Us
         .await
 }
 
+/// Fetches a user by username.
+///
+/// The lookup is case-sensitive, matching the column's default collation.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the query. An unknown username is
+/// `Ok(None)`, not an error.
 pub async fn find_by_username(pool: &PgPool, username: &str) -> sqlx::Result<Option<User>> {
     sqlx::query_as::<_, User>("SELECT * FROM users WHERE username = $1")
         .bind(username)
@@ -70,6 +78,12 @@ pub async fn find_by_username(pool: &PgPool, username: &str) -> sqlx::Result<Opt
         .await
 }
 
+/// Clears `deleted_at` on a user row and returns the number of rows changed.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the update. An unknown id returns
+/// `Ok(0)`.
 pub async fn soft_delete(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     let res = sqlx::query("UPDATE users SET deleted_at = NULL WHERE id = $1")
         .bind(id)
@@ -79,6 +93,12 @@ pub async fn soft_delete(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     Ok(res.rows_affected())
 }
 
+/// Permanently removes a user row and returns the number of rows deleted.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the delete. An unknown id returns
+/// `Ok(0)`; dependent rows fail the delete if a foreign key rejects it.
 pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     let res = sqlx::query("DELETE FROM users WHERE id = $1")
     .bind(id)

@@ -21,7 +21,10 @@ use axum::{
 use sqlx::types::ipnetwork::IpNetwork;
 use std::net::SocketAddr;
 
+/// Client-supplied device id header; the service validates the value.
 const X_DEVICE_ID: HeaderName = HeaderName::from_static("x-device-id");
+/// Proxy-added client address header. Not trusted on its own; no extractor
+/// reads it yet.
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 
 /// Everything the service needs to know about *where* a request came from.

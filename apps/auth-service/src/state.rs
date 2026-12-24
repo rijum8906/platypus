@@ -18,12 +18,18 @@ pub struct AppState {
     pub db: PgPool,
     /// Service configuration, fixed for the lifetime of the process.
     pub config: Arc<Config>,
-    /// cancellation token that can be called from anywhere to shut down the application
+    /// Cancellation token that can be triggered from anywhere to shut down the
+    /// application.
     pub cancellation_token: CancellationToken,
-    pub started_at: Option<Instant>
+    /// Time the server started serving; `None` until startup sets it.
+    pub started_at: Option<Instant>,
 }
 
 impl AppState {
+    /// Builds the shared state from the connection pool and configuration.
+    ///
+    /// A fresh cancellation token is created and `started_at` starts empty;
+    /// the server fills it in when it begins serving.
     pub fn new(db: PgPool, config: Arc<Config>) -> Self {
         let cancellation_token = CancellationToken::new();
         Self {

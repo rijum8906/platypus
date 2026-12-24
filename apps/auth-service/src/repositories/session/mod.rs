@@ -18,13 +18,21 @@ use sqlx::{
 
 use crate::models::Session;
 
+/// Column used to sort session listings, newest value first.
 pub enum OrderBy {
+    /// Sort by when the session was created.
     CreatedAt,
+    /// Sort by when the session expires.
     ExpiresAt,
+    /// Sort by when the session was last touched.
     UpdatedAt,
 }
 
 impl OrderBy {
+    /// Returns the SQL column name for this sort key.
+    ///
+    /// The name is a fixed string from this enum, never caller input, so it is
+    /// safe to push into a query.
     pub fn column(&self) -> &str {
         match &self {
             OrderBy::CreatedAt => "created_at",
@@ -84,6 +92,12 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>
         .await
 }
 
+/// Fetches a session by primary key, but only if it belongs to `user_id`.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the query. An unknown id or a session
+/// owned by another user is reported as `Ok(None)`, not an error.
 pub async fn find_by_id_and_user_id(
     pool: &PgPool,
     id: Uuid,
@@ -117,11 +131,13 @@ pub async fn find_by_refresh_token_hash(
         .await
 }
 
-/// Fetches up to `limit` sessions owned by a user, newest first.
+/// Fetches sessions owned by a user, sorted by `order_by` (descending) then id.
 ///
-/// Revoked and expired sessions are included; callers that only want active
-/// sessions should filter on [`Session::revoked_at`] and [`Session::expires_at`].
-/// A non-positive `limit` returns no rows.
+/// `is_revoked` chooses which rows are returned: `true` returns only revoked
+/// sessions, `false` returns only sessions with `revoked_at IS NULL`. Expired
+/// sessions are not filtered out, so active callers should also compare
+/// [`Session::expires_at`] with the current time. A negative `limit` or `offset`
+/// is clamped to zero.
 ///
 /// # Errors
 ///
@@ -151,6 +167,12 @@ pub async fn find_many_by_user_id(
     qb.build_query_as::<Session>().fetch_all(pool).await
 }
 
+/// Permanently removes a session row and returns the number of rows deleted.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the delete. An unknown id returns
+/// `Ok(0)`.
 pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     let res = sqlx::query("DELETE FROM sessions WHERE id = $1")
         .bind(id)
@@ -160,6 +182,15 @@ pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
     Ok(res.rows_affected())
 }
 
+/// Deletes all sessions owned by a user and returns the number of rows removed.
+///
+/// `revoked_only` restricts the delete to sessions that already have
+/// `revoked_at` set; `false` removes active sessions as well.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the delete. A user with no matching
+/// sessions returns `Ok(0)`.
 pub async fn delete_all_by_user_id(
     pool: &PgPool,
     user_id: &Uuid,
@@ -175,6 +206,15 @@ pub async fn delete_all_by_user_id(
     Ok(res.rows_affected())
 }
 
+/// Marks a session revoked if it belongs to `user_id` and is not already revoked.
+///
+/// Ownership is enforced in the `WHERE` clause, so the check and the update are
+/// one statement with no gap between them. Returns the number of rows updated:
+/// `0` means the id is unknown, owned by another user, or already revoked.
+///
+/// # Errors
+///
+/// Propagates any [`sqlx::Error`] from the update.
 pub async fn revoke_by_id_and_user_id(pool: &PgPool, id: Uuid, user_id: Uuid) -> sqlx::Result<u64> {
     let res = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at is NULL")
         .bind(id)
