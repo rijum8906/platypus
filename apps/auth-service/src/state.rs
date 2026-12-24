@@ -39,4 +39,8 @@ impl AppState {
             started_at: None,
         }
     }
+    
+    pub fn uptime_secs(&self) -> u64 {
+        self.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0)
+    }
 }

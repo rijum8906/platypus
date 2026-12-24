@@ -12,16 +12,12 @@ mod v1;
 use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
 
 use crate::{routes::v1::api_v1, state::AppState};
-
-/// Liveness probe used by container orchestration.
-async fn health() -> impl IntoResponse {
-    (StatusCode::OK, "OK")
-}
+use crate::handlers::health::health;
 
 /// Builds the complete router with `state` attached.
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/health", get(health))
+        .route("/api/health", get(health))
         .nest("/api/v1", api_v1(state.clone()))
         .with_state(state)
 }

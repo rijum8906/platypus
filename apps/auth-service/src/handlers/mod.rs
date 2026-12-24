@@ -6,3 +6,4 @@
 //! `services/`, `repositories/`, and `utils/`.
 
 pub mod auth;
+pub mod health;
