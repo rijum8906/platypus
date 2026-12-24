@@ -21,6 +21,7 @@ use crate::models::Session;
 pub enum OrderBy {
     CreatedAt,
     ExpiresAt,
+    UpdatedAt,
 }
 
 impl OrderBy {
@@ -28,6 +29,7 @@ impl OrderBy {
         match &self {
             OrderBy::CreatedAt => "created_at",
             OrderBy::ExpiresAt => "expires_at",
+            OrderBy::UpdatedAt => "updated_at",
         }
     }
 }
@@ -80,6 +82,20 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>
         .bind(id)
         .fetch_optional(pool)
         .await
+}
+
+pub async fn find_by_id_and_user_id(
+    pool: &PgPool,
+    id: Uuid,
+    user_id: Uuid
+) -> sqlx::Result<Option<Session>> {
+    sqlx::query_as::<_, Session>(
+        "SELECT * FROM sessions WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
 }
 
 /// Fetches a session by its stored refresh-token digest.
@@ -160,7 +176,7 @@ pub async fn delete_all_by_user_id(
 }
 
 pub async fn revoke_by_id_and_user_id(pool: &PgPool, id: Uuid, user_id: Uuid) -> sqlx::Result<u64> {
-    let res = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2")
+    let res = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at is NULL")
         .bind(id)
         .bind(user_id)
         .execute(pool)

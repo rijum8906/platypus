@@ -11,6 +11,7 @@ use sqlx::types::ipnetwork::IpNetwork;
 use uuid::Uuid;
 
 #[derive(Debug, Type, Default)]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum UserStatus {
     #[default]
     Active,

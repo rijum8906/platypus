@@ -198,12 +198,17 @@ pub async fn revoke_session(
 ) -> ApiResult<()> {
     let user_id = user_id(&access_claims)?;
 
+    let session = repositories::session::find_by_id_and_user_id(pool, session_id, user_id)
+    .await
+    .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or_else(|| ApiError::SessionNotFound)?;
+
     let rows = repositories::session::revoke_by_id_and_user_id(pool, session_id, user_id)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
     if rows == 0 {
-        return Err(ApiError::SessionNotFound);
+        return Ok(());
     }
 
     tracing::debug!(%session_id, "session revoked by user request");
