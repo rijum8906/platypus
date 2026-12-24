@@ -52,7 +52,6 @@ pub fn test_context() -> RequestContext {
     RequestContext {
         user_agent: Some("auth-service-tests/1.0".into()),
         peer_ip: IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)),
-        claimed_ip: None,
         device_id: Some("test-device".into()),
     }
 }

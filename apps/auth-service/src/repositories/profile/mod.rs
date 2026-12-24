@@ -19,22 +19,19 @@ pub async fn insert(
     user_id: Uuid,
     name: &str,
     display_name: &str,
-    bio: Option<&str>,
+    about: Option<&str>,
     avatar_url: Option<&str>,
-    timezone: &str,
 ) -> sqlx::Result<Profile> {
     sqlx::query_as::<_, Profile>(
-        "INSERT INTO profiles
-        (user_id, name, display_name, bio, avatar_url, timezone)
-        VALUES ($1, $2, $3, $4, $5, $6)
-        RETURNING id, user_id, name, display_name, bio, avatar_url, timezone, created_at, updated_at ",
+        "INSERT INTO profiles (user_id, name, display_name, about, avatar_url)
+            VALUES
+            ($1, $2, $3, $4, $5) RETURNING *",
     )
     .bind(user_id)
     .bind(name)
     .bind(display_name)
-    .bind(bio)
+    .bind(about)
     .bind(avatar_url)
-    .bind(timezone)
     .fetch_one(&mut **tx)
     .await
 }
@@ -47,9 +44,7 @@ pub async fn insert(
 /// - A missing row is `Ok(None)`, not an error — callers map that to 404.
 pub async fn find_by_id(pool: &PgPool, profile_id: Uuid) -> sqlx::Result<Option<Profile>> {
     sqlx::query_as::<_, Profile>(
-        "SELECT id, user_id, name, display_name, bio, avatar_url, timezone, created_at, updated_at
-        FROM profiles
-        WHERE id = $1",
+        "SELECT * FROM profiles WHERE id = $1",
     )
     .bind(profile_id)
     .fetch_optional(pool)
@@ -64,11 +59,18 @@ pub async fn find_by_id(pool: &PgPool, profile_id: Uuid) -> sqlx::Result<Option<
 /// - A user without a profile (should not happen for registered users, but possible during migrations) is `Ok(None)`.
 pub async fn find_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Profile>> {
     sqlx::query_as::<_, Profile>(
-        "SELECT id, user_id, name, display_name, bio, avatar_url, timezone, created_at, updated_at
-        FROM profiles
-        WHERE user_id = $1",
+        "SELECT * FROM profiles WHERE user_id = $1",
     )
     .bind(user_id)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query("DELETE FROM profiles WHERE id = $1")
+    .bind(id)
+    .execute(pool)
+    .await?;
+    
+    Ok(res.rows_affected())
 }

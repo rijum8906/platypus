@@ -6,24 +6,37 @@
 
 use chrono::{DateTime, Utc};
 use sqlx::prelude::FromRow;
+use sqlx::Type;
 use sqlx::types::ipnetwork::IpNetwork;
 use uuid::Uuid;
+
+#[derive(Debug, Type, Default)]
+pub enum UserStatus {
+    #[default]
+    Active,
+    Suspended,
+    Deleted,
+}
 
 /// A row from the `users` table.
 #[derive(Debug, FromRow)]
 pub struct User {
     pub id: Uuid,
+
     pub email: String,
     pub username: String,
     /// Argon2 PHC string (`$argon2id$v=19$...`), never the plaintext password.
     pub password_hash: String,
 
+    pub status: UserStatus,
+
     pub email_verified_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<DateTime<Utc>>,
 
     /// Set by the database default on insert.
     pub created_at: DateTime<Utc>,
-    /// Updated by the statement that changes the row; there is no trigger, so
-    /// every `UPDATE` must set it explicitly.
+    /// Updated by the statement that changes the row;
+    /// updates automatically
     pub updated_at: DateTime<Utc>,
 }
 
@@ -37,13 +50,12 @@ pub struct Profile {
 
     pub name: String,
     pub display_name: String,
-    pub bio: Option<String>,
+    pub about: Option<String>,
     pub avatar_url: Option<String>,
-    pub timezone: String,
 
     pub created_at: DateTime<Utc>,
-    /// Updated by the statement that changes the row; there is no trigger, so
-    /// every `UPDATE` must set it explicitly.
+    /// Updated by the statement that changes the row;
+    /// updates automatically
     pub updated_at: DateTime<Utc>,
 }
 
@@ -64,17 +76,46 @@ pub struct Session {
     pub device_id: Option<String>,
     /// Address of the TCP peer; always present and the only IP actually verified.
     pub peer_ip: IpNetwork,
-    /// Address the client claimed via `X-Forwarded-For`, NULL when absent or not
-    /// trusted. Never use it for audit or rate limiting without `peer_ip`.
-    pub client_ip: Option<IpNetwork>,
 
     /// Hard expiry enforced on refresh.
     pub expires_at: DateTime<Utc>,
     /// Set when the session is logged out or otherwise invalidated.
     pub revoked_at: Option<DateTime<Utc>>,
+    pub last_seen_at: DateTime<Utc>,
 
     pub created_at: DateTime<Utc>,
     /// Updated by the statement that changes the row; there is no trigger, so
     /// every `UPDATE` must set it explicitly.
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow)]
+pub struct Token {
+    pub id: Uuid,
+    pub user_id: Uuid,
+
+    pub scope: TokenScope,
+    pub token_hash: String,
+
+    pub expires_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Type)]
+pub enum TokenScope {
+    EmailVerification,
+    PasswordReset
+}
+
+#[derive(Debug, FromRow)]
+pub struct OauthAccount {
+    pub id: Uuid,
+    pub user_id: Uuid,
+
+    pub provider: String,
+    pub provider_user_id: String,
+    pub provider_email: Option<String>,
+
+    pub created_at: DateTime<Utc>,
 }

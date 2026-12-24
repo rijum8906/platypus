@@ -24,7 +24,7 @@ pub async fn insert(
     sqlx::query_as::<_, User>(
         "INSERT INTO users (email, username, password_hash)
          VALUES ($1, $2, $3)
-         RETURNING id, email, username, password_hash, email_verified_at, created_at, updated_at",
+         RETURNING *",
     )
     .bind(email)
     .bind(username)
@@ -40,20 +40,16 @@ pub async fn insert(
 /// Propagates any [`sqlx::Error`] from the query (connection loss, etc.).
 /// A missing row is reported as `Ok(None)`, not an error.
 pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<User>> {
-    sqlx::query_as::<_, User>(
-        "SELECT id, email, username, password_hash, email_verified_at, created_at, updated_at
-         FROM users
-         WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Fetches a user by email address.
 ///
 /// The lookup is case-sensitive, matching the column's default collation; emails
-/// are normalised before insert.
+/// are normalized before insert.
 ///
 /// # Errors
 ///
@@ -61,12 +57,33 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<User>> {
 /// `Ok(None)` — callers turn that into a generic credentials error rather than a
 /// distinct "user not found" response.
 pub async fn find_by_email(pool: &PgPool, email: &str) -> sqlx::Result<Option<User>> {
-    sqlx::query_as::<_, User>(
-        "SELECT id, email, username, password_hash, email_verified_at, created_at, updated_at
-         FROM users
-         WHERE email = $1",
-    )
-    .bind(email)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn find_by_username(pool: &PgPool, username: &str) -> sqlx::Result<Option<User>> {
+    sqlx::query_as::<_, User>("SELECT * FROM users WHERE username = $1")
+        .bind(username)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn soft_delete(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query("UPDATE users SET deleted_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    
+    Ok(res.rows_affected())
+}
+
+pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(id)
+    .execute(pool)
+    .await?;
+    
+    Ok(res.rows_affected())
 }

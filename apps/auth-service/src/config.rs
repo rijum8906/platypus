@@ -116,6 +116,7 @@ impl Config {
     }
 }
 
+
 /// Host used when `HOST` is not set.
 fn default_host() -> String {
     "0.0.0.0".to_string()

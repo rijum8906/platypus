@@ -10,12 +10,14 @@
 //! [`crate::repositories::session`]). These functions decide when a session is
 //! usable and how the result is presented.
 
+use chrono::{DateTime, Utc};
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth::SessionResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{middlewares::auth::AccessClaims, repositories};
+use crate::repositories::session::OrderBy;
 
 /// Reads the caller's user id from a verified token.
 ///
@@ -136,25 +138,34 @@ pub async fn list_sessions(
 ) -> ApiResult<Vec<SessionResponse>> {
     let user_id = user_id(&access_claims)?;
     let current_session_id = session_id(&access_claims)?;
-
-    let current = repositories::session::find_active_by_id(pool, current_session_id)
+    
+    let current_session = repositories::session::find_by_id(pool, current_session_id)
         .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+        .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or_else(|| ApiError::SessionNotFound)?;
+    
+    if current_session.expires_at < Utc::now() {
+        return Err(ApiError::SessionExpired);
+    }
+    if current_session.user_id != user_id {
+        return Err(ApiError::InvalidAuth);
+    }
 
-    let current = match current {
-        Some(s) if s.user_id == user_id => s.id,
-        Some(_) => return Err(ApiError::InvalidAuth), // token/session mismatch
-        None => return Err(ApiError::TokenRevoked),   // session gone or expired
-    };
-
-    let sessions = repositories::session::find_active_by_user_id(pool, user_id)
+    let sessions = repositories::session::find_many_by_user_id(
+        pool,
+        user_id,
+        false,
+        OrderBy::CreatedAt,
+        10,
+        0
+    )
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
 
     Ok(sessions
         .into_iter()
         .map(|session| SessionResponse {
-            current: session.id == current,
+            current: session.id == current_session_id,
             id: session.id.to_string(),
             user_agent: session.user_agent,
             device_id: session.device_id,

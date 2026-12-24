@@ -17,8 +17,7 @@ pub async fn profile(pool: &PgPool, profile_id: Uuid) -> ApiResult<ProfileRespon
 
     Ok(ProfileResponse {
         name: profile.name,
-        bio: profile.bio,
+        about: profile.about,
         avatar_url: profile.avatar_url,
-        timezone: profile.timezone,
     })
 }

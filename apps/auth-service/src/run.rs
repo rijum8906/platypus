@@ -47,10 +47,7 @@ pub async fn run() -> AppResult {
     sqlx::migrate!("./migrations").run(&pool).await?;
     tracing::info!("migrations applied");
 
-    let app_state = AppState {
-        db: pool,
-        config: config.clone(),
-    };
+    let app_state = AppState::new(pool, config.clone());
     let app = router(app_state)
         .layer(TraceLayer::new_for_http())
         .into_make_service_with_connect_info::<std::net::SocketAddr>();

@@ -8,7 +8,7 @@
 use std::net::IpAddr;
 
 use sqlx::{
-    PgPool,
+    Column, PgPool, Postgres, QueryBuilder,
     types::{
         Uuid,
         chrono::{DateTime, Utc},
@@ -17,6 +17,20 @@ use sqlx::{
 };
 
 use crate::models::Session;
+
+pub enum OrderBy {
+    CreatedAt,
+    ExpiresAt,
+}
+
+impl OrderBy {
+    pub fn column(&self) -> &str {
+        match &self {
+            OrderBy::CreatedAt => "created_at",
+            OrderBy::ExpiresAt => "expires_at",
+        }
+    }
+}
 
 /// Stores a refresh-token digest as a new session and returns the created row.
 ///
@@ -37,22 +51,19 @@ pub async fn insert(
     user_agent: Option<&str>,
     device_id: Option<&str>,
     peer_ip: IpAddr,
-    client_ip: Option<IpAddr>,
     expires_at: DateTime<Utc>,
 ) -> sqlx::Result<Session> {
     sqlx::query_as::<_, Session>(
         "INSERT INTO sessions
-             (user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                   expires_at, revoked_at, created_at, updated_at",
+             (user_id, refresh_token_hash, user_agent, device_id, peer_ip, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *",
     )
     .bind(user_id)
     .bind(token_hash)
     .bind(user_agent)
     .bind(device_id)
     .bind(IpNetwork::from(peer_ip))
-    .bind(client_ip.map(IpNetwork::from))
     .bind(expires_at)
     .fetch_one(&mut **tx)
     .await
@@ -65,62 +76,10 @@ pub async fn insert(
 /// Propagates any [`sqlx::Error`] from the query. A missing row is reported as
 /// `Ok(None)`, not an error.
 pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
-/// Fetches an active session by primary key.
-///
-/// "Active" means the same thing here as in
-/// [`find_active_by_user_id`]: `revoked_at` is `NULL` and `expires_at` is in the
-/// future. Both conditions are checked by the database, so a revoked or expired
-/// row is never reported as active.
-///
-/// # Errors
-///
-/// Propagates any [`sqlx::Error`] from the query. A missing, revoked, or expired
-/// session is reported as `Ok(None)`, not an error.
-pub async fn find_active_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE id = $1
-           AND revoked_at IS NULL
-           AND expires_at > now()",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
-/// Fetches a user's most recently created session.
-///
-/// A user can have several sessions, so this returns only the newest one.
-///
-/// # Errors
-///
-/// Propagates any [`sqlx::Error`] from the query. A user without sessions is
-/// reported as `Ok(None)`, not an error.
-pub async fn find_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE user_id = $1
-         ORDER BY created_at DESC
-         LIMIT 1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Fetches a session by its stored refresh-token digest.
@@ -136,15 +95,10 @@ pub async fn find_by_refresh_token_hash(
     pool: &PgPool,
     refresh_token_hash: &str,
 ) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE refresh_token_hash = $1",
-    )
-    .bind(refresh_token_hash)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE refresh_token_hash = $1")
+        .bind(refresh_token_hash)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Fetches up to `limit` sessions owned by a user, newest first.
@@ -160,95 +114,57 @@ pub async fn find_by_refresh_token_hash(
 pub async fn find_many_by_user_id(
     pool: &PgPool,
     user_id: Uuid,
+    is_revoked: bool,
+    order_by: OrderBy,
     limit: i64,
+    offset: i64,
 ) -> sqlx::Result<Vec<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE user_id = $1
-         ORDER BY created_at DESC
-         LIMIT $2",
-    )
-    .bind(user_id)
-    .bind(limit.max(0))
-    .fetch_all(pool)
-    .await
+    let mut qb = QueryBuilder::<Postgres>::new("SELECT * FROM sessions WHERE user_id = ");
+    qb.push_bind(user_id);
+    if is_revoked {
+        qb.push(" AND revoked_at IS NOT NULL ORDER BY ");
+    } else {
+        qb.push(" AND revoked_at IS NULL ORDER BY ");
+    }
+    qb.push(order_by.column());
+    qb.push(" DESC, id ASC LIMIT ");
+    qb.push_bind(limit.max(0));
+    qb.push(" OFFSET ");
+    qb.push_bind(offset.max(0));
+
+    qb.build_query_as::<Session>().fetch_all(pool).await
 }
 
-/// Fetches a user's active sessions, newest first.
-///
-/// A session is active while `revoked_at` is `NULL` and `expires_at` is in the
-/// future; both conditions are evaluated by the database so an expired row can
-/// never be reported as active because of clock skew on the service host.
-///
-/// # Errors
-///
-/// Propagates any [`sqlx::Error`] from the query. A user without active sessions
-/// is reported as an empty vector, not an error.
-pub async fn find_active_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Vec<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT id, user_id, refresh_token_hash, user_agent, device_id, peer_ip, client_ip,
-                expires_at, revoked_at, created_at, updated_at
-         FROM sessions
-         WHERE user_id = $1
-           AND revoked_at IS NULL
-           AND expires_at > now()
-         ORDER BY created_at DESC, id DESC",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await
+pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query("DELETE FROM sessions WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+
+    Ok(res.rows_affected())
 }
 
-/// Marks a session as revoked. Idempotent: revoking twice is a no-op.
-///
-/// Returns the number of rows affected: `1` if the session existed (whether or
-/// not it was already revoked, in which case `updated_at` is still bumped), `0`
-/// if the id did not exist.
-///
-/// # Errors
-///
-/// Propagates any [`sqlx::Error`] from the update.
-pub async fn revoke_by_id(pool: &PgPool, session_id: Uuid) -> sqlx::Result<u64> {
-    let result = sqlx::query(
-        "UPDATE sessions
-         SET revoked_at = COALESCE(revoked_at, now()),
-             updated_at = now()
-         WHERE id = $1",
-    )
-    .bind(session_id)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected())
-}
-
-/// Marks one of a user's sessions as revoked. Idempotent: revoking twice is a
-/// no-op.
-///
-/// Scoping the update by `user_id` prevents one account from revoking another
-/// account's session when it only knows the session id.
-///
-/// Returns the number of rows affected: `1` if the session exists and belongs to
-/// `user_id`, `0` if the id is unknown or owned by someone else.
-///
-/// # Errors
-///
-/// Propagates any [`sqlx::Error`] from the update.
-pub async fn revoke_by_id_and_user_id(
+pub async fn delete_all_by_user_id(
     pool: &PgPool,
-    session_id: Uuid,
-    user_id: Uuid,
+    user_id: &Uuid,
+    revoked_only: bool,
 ) -> sqlx::Result<u64> {
-    let result = sqlx::query(
-        "UPDATE sessions
-         SET revoked_at = COALESCE(revoked_at, now()),
-             updated_at = now()
-         WHERE id = $1 AND user_id = $2",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
-    Ok(result.rows_affected())
+    let sql = match revoked_only {
+        true => " DELETE FROM sessions WHERE user_id = $1 AND revoked_at IS NOT NULL",
+        false => " DELETE FROM sessions WHERE user_id = $1",
+    };
+
+    let res = sqlx::query(sql).bind(user_id).execute(pool).await?;
+
+    Ok(res.rows_affected())
+}
+
+pub async fn revoke_by_id_and_user_id(pool: &PgPool, id: Uuid, user_id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+
+    Ok(res.rows_affected())
 }
