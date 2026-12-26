@@ -8,24 +8,34 @@
 //! Does NOT belong here: managing sessions after they exist (logout, listing,
 //! revoking another device). Those live in [`crate::services::session`].
 
-mod helpers;
+pub mod helpers;
 
-use std::sync::Arc;
-
-use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth_service::auth::{LoginRequest, LoginResponse, RegisterRequest, UserResponse};
-use sqlx::PgPool;
-use validator::Validate;
+use crate::middlewares::auth::AccessClaims;
+use crate::models::User;
+use crate::services::auth::helpers::{auth_response, find_user_by_email_or_username, my_profile_response, my_user_response};
+use crate::services::session::user_id;
+use crate::utils::jwt;
 use crate::{
     config::Config,
     extractor::request_context::RequestContext,
     repositories::{self},
+    services,
     services::auth::helpers::issue_token_pair,
     utils::{
         self,
         password::{hash_password, verify_password},
     },
 };
+use chrono::Utc;
+use common::error::api::{ApiError, ApiResult, FieldError};
+use contracts::auth_service::auth::{
+    AuthResponse, LoginRequest, MeResponse, RefreshRequest, RefreshResponse, RegisterRequest,
+    TokenKind, TokenResponse, UserResponse,
+};
+use sqlx::PgPool;
+use std::sync::Arc;
+use validator::Validate;
+use crate::utils::token::hash_token;
 
 /// Creates an account and issues its first token pair.
 ///
@@ -52,10 +62,10 @@ use crate::{
 ///   database or hashing error is preserved as the source.
 pub async fn register(
     pool: &PgPool,
-    config: &Arc<Config>,
+    config: Arc<Config>,
     req: RegisterRequest,
     ctx: RequestContext,
-) -> ApiResult<LoginResponse> {
+) -> ApiResult<AuthResponse> {
     req.validate()?;
 
     // Transaction
@@ -70,9 +80,7 @@ pub async fn register(
     let user = repositories::user::insert(&mut tx, &req.email, &req.username, &password_hash)
         .await
         .map_err(|e| match e {
-            sqlx::Error::Database(db) if db.is_unique_violation() => {
-                ApiError::AccountAlreadyExists
-            }
+            sqlx::Error::Database(db) if db.is_unique_violation() => ApiError::AccountAlreadyExists,
             e => ApiError::Internal(e.into()),
         })?;
 
@@ -81,7 +89,8 @@ pub async fn register(
         .map_err(|e| ApiError::Internal(e.into()))?;
 
     // Issue tokens
-    let (access_token, refresh_token) = issue_token_pair(&mut tx, config, user.id, &ctx).await?;
+    let (access_token, refresh_token) =
+        issue_token_pair(&mut tx, config.clone(), user.id, &ctx).await?;
 
     tx.commit()
         .await
@@ -89,16 +98,13 @@ pub async fn register(
 
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
-    Ok(LoginResponse {
-        user: UserResponse {
-            display_name: profile.display_name,
-            username: user.username,
-            email: user.email,
-        },
+    Ok(auth_response(
+        user,
+        profile,
+        config,
         access_token,
         refresh_token,
-        token_type: "Bearer".to_string(),
-    })
+    ))
 }
 
 /// Authenticates a user and issues a fresh token pair.
@@ -125,24 +131,15 @@ pub async fn register(
 ///   insert fails; the database error is preserved as the source.
 pub async fn login(
     pool: &PgPool,
-    config: &Arc<Config>,
+    config: Arc<Config>,
     req: LoginRequest,
     ctx: RequestContext,
-) -> ApiResult<LoginResponse> {
+) -> ApiResult<AuthResponse> {
     req.validate()?;
 
     // Find User and Verify Password
-    let user = if let Some(email) = &req.email {
-        repositories::user::find_by_email(pool, email)
-            .await
-            .map_err(|e| ApiError::Internal(e.into()))?
-            .ok_or(ApiError::InvalidCredentials)?
-    } else {
-        repositories::user::find_by_username(pool, &req.username.unwrap())
-            .await
-            .map_err(|e| ApiError::Internal(e.into()))?
-            .ok_or(ApiError::InvalidCredentials)?
-    };
+    let user = find_user_by_email_or_username(pool, req.email.as_deref(), req.username.as_deref())
+        .await?;
 
     if !verify_password(&req.password, &user.password_hash) {
         return Err(ApiError::InvalidCredentials);
@@ -155,7 +152,8 @@ pub async fn login(
         .map_err(|e| ApiError::Internal(e.into()))?;
 
     // Issue tokens
-    let (access_token, refresh_token) = issue_token_pair(&mut tx, config, user.id, &ctx).await?;
+    let (access_token, refresh_token) =
+        issue_token_pair(&mut tx, config.clone(), user.id, &ctx).await?;
 
     tx.commit()
         .await
@@ -163,14 +161,71 @@ pub async fn login(
 
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
-    Ok(LoginResponse {
-        user: UserResponse {
-            display_name: profile.display_name,
-            username: user.username,
-            email: user.email,
-        },
+    Ok(auth_response(
+        user,
+        profile,
+        config,
         access_token,
         refresh_token,
-        token_type: "Bearer".to_string(),
+    ))
+}
+
+pub async fn refresh(
+    pool: &PgPool,
+    config: Arc<Config>,
+    refresh_request: RefreshRequest,
+    ctx: RequestContext,
+    access_claims: AccessClaims,
+) -> ApiResult<RefreshResponse> {
+    refresh_request.validate()?;
+
+    let refresh_token_hash = hash_token(&refresh_request.refresh_token);
+
+    let session = repositories::session::find_by_refresh_token_hash(pool, &refresh_token_hash)
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or(ApiError::TokenInvalid)?;
+
+    if session.revoked_at.is_some() {
+        return Err(ApiError::TokenRevoked);
+    }
+    if session.expires_at < Utc::now() {
+        return Err(ApiError::TokenExpired);
+    }
+    let access_token = jwt::sign_token(
+        user_id(&access_claims)?,
+        session.id,
+        &config.access_jwt_secret,
+        config.access_token_ttl as i64,
+    )
+    .map_err(|e| ApiError::Internal(e.into()))?;
+    Ok(RefreshResponse {
+        new_access_token: access_token.to_string(),
+    })
+}
+
+pub async fn me(
+    pool: &PgPool,
+    config: Arc<Config>,
+    access_claims: AccessClaims,
+) -> ApiResult<MeResponse> {
+    let user_id = user_id(&access_claims)?;
+    
+    let user = repositories::user::find_by_id(pool, user_id)
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or(ApiError::TokenInvalid)?;
+    
+    let profile = repositories::profile::find_by_user_id(pool, user_id)
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or(ApiError::Internal(anyhow::anyhow!(
+            "User exists without profile {}",
+            user_id
+        )))?;
+
+    Ok(MeResponse {
+        profile: my_profile_response(profile),
+        user: my_user_response(user),
     })
 }

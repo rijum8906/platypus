@@ -10,14 +10,23 @@
 //! [`crate::repositories::session`]). These functions decide when a session is
 //! usable and how the result is presented.
 
-use chrono::{DateTime, Utc};
-use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth_service::auth::SessionResponse;
-use sqlx::PgPool;
-use uuid::Uuid;
-
+use crate::config::Config;
+use crate::extractor::request_context::RequestContext;
+use crate::models::TokenScope;
 use crate::repositories::session::OrderBy;
-use crate::{middlewares::auth::AccessClaims, repositories};
+use crate::utils::jwt::sign_token;
+use crate::utils::token::{generate_token_pair, hash_token};
+use crate::{middlewares::auth::AccessClaims, repositories, services};
+use axum::serve;
+use chrono::{DateTime, Duration, Utc};
+use common::error::api::{ApiError, ApiResult, FieldError};
+use contracts::auth_service::auth::{ForgotPasswordRequest, SessionResponse};
+use contracts::auth_service::session::LogoutAllResponse;
+use sqlx::PgPool;
+use std::ops::Add;
+use std::sync::Arc;
+use uuid::Uuid;
+use validator::Validate;
 
 /// Reads the caller's user id from a verified token.
 ///
@@ -27,7 +36,7 @@ use crate::{middlewares::auth::AccessClaims, repositories};
 /// # Errors
 ///
 /// [`ApiError::InvalidAuth`] when `sub` is not a UUID.
-fn user_id(claims: &AccessClaims) -> ApiResult<Uuid> {
+pub fn user_id(claims: &AccessClaims) -> ApiResult<Uuid> {
     Uuid::parse_str(&claims.sub).map_err(|_| ApiError::InvalidAuth)
 }
 
@@ -36,7 +45,7 @@ fn user_id(claims: &AccessClaims) -> ApiResult<Uuid> {
 /// # Errors
 ///
 /// [`ApiError::Validation`] when `sid` is not a UUID.
-fn session_id(claims: &AccessClaims) -> ApiResult<Uuid> {
+pub fn session_id(claims: &AccessClaims) -> ApiResult<Uuid> {
     Uuid::parse_str(&claims.sid)
         .map_err(|_| ApiError::Validation(vec![FieldError::new("sid", "not a valid UUID")]))
 }
@@ -111,6 +120,63 @@ pub async fn logout(pool: &PgPool, access_claims: AccessClaims) -> ApiResult<()>
     }
 }
 
+pub async fn logout_all(
+    pool: &PgPool,
+    access_claims: AccessClaims,
+) -> ApiResult<LogoutAllResponse> {
+    let session_id = session_id(&access_claims)?;
+    let user_id = user_id(&access_claims)?;
+
+    let rows = repositories::session::revoke_all_active_by_user_id(pool, user_id)
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?;
+
+    Ok(LogoutAllResponse {
+        device_count: rows as usize,
+    })
+}
+
+pub async fn forgot_password(
+    pool: &PgPool,
+    config: Arc<Config>,
+    request_context: RequestContext,
+    forgot_password_request: ForgotPasswordRequest,
+) -> ApiResult<()> {
+    forgot_password_request.validate()?;
+
+    let user = services::auth::helpers::find_user_by_email_or_username(
+        pool,
+        forgot_password_request.email.as_deref(),
+        forgot_password_request.username.as_deref(),
+    )
+    .await?;
+
+    let token = sign_token(
+        user.id,
+        user.id,
+        &config.scoped_jwt_secret,
+        config.scoped_token_ttl as i64,
+    )
+    .map_err(|e| ApiError::Internal(anyhow::anyhow!("Signing scoped jwt failed, {0}", e)))?;
+
+    // send the token to the user and the store the hash in the db
+    let hash = hash_token(&token);
+
+    let token = repositories::token::insert(
+        pool,
+        user.id,
+        TokenScope::PasswordReset,
+        &hash,
+        Utc::now() + Duration::seconds(config.scoped_token_ttl as i64),
+    )
+    .await
+    .map_err(|e| ApiError::Internal(e.into()))?;
+
+    // TODO(message_queue): send password reset email to the user
+
+    Ok(())
+}
+
 /// Lists the caller's active sessions, newest first.
 ///
 /// Revoked and expired sessions are omitted by the query itself, and the entry
@@ -138,12 +204,12 @@ pub async fn list_sessions(
 ) -> ApiResult<Vec<SessionResponse>> {
     let user_id = user_id(&access_claims)?;
     let current_session_id = session_id(&access_claims)?;
-    
+
     let current_session = repositories::session::find_by_id(pool, current_session_id)
         .await
         .map_err(|e| ApiError::Internal(e.into()))?
         .ok_or_else(|| ApiError::SessionNotFound)?;
-    
+
     if current_session.expires_at < Utc::now() {
         return Err(ApiError::SessionExpired);
     }
@@ -157,10 +223,10 @@ pub async fn list_sessions(
         false,
         OrderBy::CreatedAt,
         10,
-        0
+        0,
     )
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    .await
+    .map_err(|e| ApiError::Internal(e.into()))?;
 
     Ok(sessions
         .into_iter()
@@ -199,8 +265,8 @@ pub async fn revoke_session(
     let user_id = user_id(&access_claims)?;
 
     let session = repositories::session::find_by_id_and_user_id(pool, session_id, user_id)
-    .await
-    .map_err(|e| ApiError::Internal(e.into()))?
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?
         .ok_or_else(|| ApiError::SessionNotFound)?;
 
     let rows = repositories::session::revoke_by_id_and_user_id(pool, session_id, user_id)

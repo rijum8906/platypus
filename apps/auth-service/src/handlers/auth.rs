@@ -14,7 +14,10 @@ use axum::{
     http::StatusCode,
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth_service::auth::{LoginRequest, LoginResponse, RegisterRequest, SessionResponse};
+use contracts::auth_service::auth::{
+    AuthResponse, LoginRequest, MeResponse, RefreshRequest, RefreshResponse, RegisterRequest,
+    SessionResponse,
+};
 use contracts::auth_service::profile::ProfileResponse;
 use uuid::Uuid;
 
@@ -35,8 +38,8 @@ pub async fn register(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<RegisterRequest>,
-) -> ApiResult<(StatusCode, Json<LoginResponse>)> {
-    let resp = services::auth::register(&state.db, &state.config, req, ctx).await?;
+) -> ApiResult<(StatusCode, Json<AuthResponse>)> {
+    let resp = services::auth::register(&state.db, state.config, req, ctx).await?;
     Ok((StatusCode::CREATED, Json(resp)))
 }
 
@@ -57,8 +60,8 @@ pub async fn login(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<LoginRequest>,
-) -> ApiResult<Json<LoginResponse>> {
-    let resp = services::auth::login(&state.db, &state.config, req, ctx).await?;
+) -> ApiResult<Json<AuthResponse>> {
+    let resp = services::auth::login(&state.db, state.config, req, ctx).await?;
     Ok(Json(resp))
 }
 
@@ -82,6 +85,31 @@ pub async fn login(
 pub async fn logout(State(state): State<AppState>, claims: AccessClaims) -> ApiResult<StatusCode> {
     services::session::logout(&state.db, claims).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn refresh(
+    State(state): State<AppState>,
+    refresh_request: RefreshRequest,
+    request_context: RequestContext,
+    access_claims: AccessClaims,
+) -> ApiResult<Json<RefreshResponse>> {
+    let resp = services::auth::refresh(
+        &state.db,
+        state.config,
+        refresh_request,
+        request_context,
+        access_claims,
+    )
+    .await?;
+    Ok(Json(resp))
+}
+
+pub async fn me(
+    State(state): State<AppState>,
+    access_claims: AccessClaims,
+) -> ApiResult<Json<MeResponse>> {
+    let resp = services::auth::me(&state.db, state.config, access_claims).await?;
+    Ok(Json(resp))
 }
 
 /// `GET /api/v1/auth/sessions`
@@ -129,7 +157,7 @@ pub async fn revoke_session(
 
 /// POST /api/v1/auth/profile/{profile_id}
 ///
-/// Get public profile informnation of an user
+/// Get public profile information of a user
 ///
 /// # Errors
 ///

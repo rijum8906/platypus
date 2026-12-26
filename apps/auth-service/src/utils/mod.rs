@@ -6,3 +6,5 @@
 pub mod jwt;
 pub mod password;
 pub mod queries;
+
+pub mod token;

@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth_service::auth::LoginResponse;
+use contracts::auth_service::auth::{AuthResponse, TokenKind};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -46,10 +46,10 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(parsed.token_type, "Bearer");
-    assert!(!parsed.access_token.is_empty());
-    assert!(!parsed.refresh_token.is_empty());
+    let parsed: AuthResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed.access_token.kind, TokenKind::Bearer);
+    assert!(!parsed.access_token.value.is_empty());
+    assert!(!parsed.refresh_token.value.is_empty());
 
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(&pool)

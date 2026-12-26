@@ -12,9 +12,26 @@ use chrono::Utc;
 use common::error::api::{ApiError, ApiResult};
 use rand::Rng;
 use sha2::{Digest, Sha256};
+use sqlx::PgPool;
 use uuid::Uuid;
-
+use contracts::auth_service::auth::{AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse};
 use crate::{config::Config, extractor::request_context::RequestContext, repositories, utils::jwt};
+use crate::models::{Profile, User};
+use crate::utils::token::generate_token_pair;
+
+pub async fn find_user_by_email_or_username(pool: &PgPool, email: Option<&str>, username: Option<&str>) -> ApiResult<User> {
+    if let Some(email) = email {
+        repositories::user::find_by_email(pool, email)
+            .await
+            .map_err(|e| ApiError::Internal(e.into()))?
+            .ok_or(ApiError::InvalidCredentials)
+    } else {
+        repositories::user::find_by_username(pool, username.unwrap())
+            .await
+            .map_err(|e| ApiError::Internal(e.into()))?
+            .ok_or(ApiError::InvalidCredentials)
+    }
+}
 
 /// Signs an access token and stores a new session for the refresh token.
 ///
@@ -30,12 +47,11 @@ use crate::{config::Config, extractor::request_context::RequestContext, reposito
 ///   expires; there is no token that could reference it.
 pub async fn issue_token_pair(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    config: &Arc<Config>,
+    config: Arc<Config>,
     user_id: Uuid,
     ctx: &RequestContext,
 ) -> ApiResult<(String, String)> {
-    let refresh_raw = generate_refresh_token();
-    let refresh_hash = hash_refresh_token(&refresh_raw);
+    let (refresh_raw, refresh_hash) = generate_token_pair();
     let refresh_expires = Utc::now() + chrono::Duration::seconds(config.refresh_token_ttl as i64);
 
     let session = repositories::session::insert(
@@ -50,7 +66,7 @@ pub async fn issue_token_pair(
     .await
     .map_err(|e| ApiError::Internal(e.into()))?;
 
-    let access_token = jwt::sign_access_token(
+    let access_token = jwt::sign_token(
         user_id,
         session.id,
         &config.access_jwt_secret,
@@ -61,23 +77,45 @@ pub async fn issue_token_pair(
     Ok((access_token, refresh_raw))
 }
 
-/// Generates an opaque 256-bit refresh token, hex-encoded.
-///
-/// The value is a random secret rather than a JWT: it carries no claims and can
-/// only be exchanged after a database lookup, which keeps revocation simple.
-fn generate_refresh_token() -> String {
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    hex::encode(bytes)
+
+pub(super) fn auth_response(user: User, profile: Profile, config: Arc<Config>, access_token: String, refresh_token: String) -> AuthResponse {
+    AuthResponse {
+        user: UserResponse {
+            display_name: profile.display_name,
+            username: user.username,
+            email: user.email,
+        },
+        access_token: TokenResponse {
+            value: access_token,
+            kind: TokenKind::Bearer,
+            expires_in: config.access_token_ttl
+        },
+        refresh_token: TokenResponse {
+            value: refresh_token,
+            kind: TokenKind::Refresh,
+            expires_in: config.refresh_token_ttl
+        }
+    }
 }
 
-/// Digests a refresh token for storage.
-///
-/// Plain SHA-256 (no salt, no stretching) is intentional: the input already has
-/// 256 bits of entropy, so a slow hash buys nothing, while a fast one keeps
-/// per-login cost low.
-fn hash_refresh_token(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(token.as_bytes());
-    hex::encode(hasher.finalize())
+pub(super) fn my_profile_response(profile: Profile) -> MyProfileResponse {
+    MyProfileResponse {
+        id: profile.id,
+        name: profile.name,
+        about: profile.about,
+        display_name: profile.display_name,
+        avatar_url: profile.avatar_url,
+        updated_at: profile.updated_at,
+    }
+}
+
+pub(super) fn my_user_response(user: User) -> MyUserResponse {
+    MyUserResponse {
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        email_verified_at: user.email_verified_at,
+        updated_at: user.updated_at,
+        created_at: user.created_at,
+    }
 }

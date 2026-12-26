@@ -4,13 +4,34 @@
 //! Normalisation, hashing, and token issuing belong to the service, not here.
 
 use std::sync::LazyLock;
+use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use validator::{Validate, ValidationError};
+use crate::auth_service::profile::ProfileResponse;
 
 pub const USERNAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z0-9._]{3,30}$").unwrap()
 });
+
+fn validate_identifiers(email: Option<&str>, username: Option<&str>) -> Result<(), ValidationError> {
+    let has_email = email.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_username = username.as_deref().is_some_and(|s| !s.trim().is_empty());
+    match (has_email, has_username) {
+        (false, false) => {
+            let mut e = ValidationError::new("missing_identifier");
+            e.message = Some("either email or username must be provided".into());
+            Err(e)
+        }
+        (true, true) => {
+            let mut e = ValidationError::new("ambiguous_identifier");
+            e.message = Some("provide either email or username, not both".into());
+            Err(e)
+        }
+        _ => Ok(()),
+    }
+}
 
 /// Credentials submitted to the login endpoint.
 #[derive(Deserialize, Validate)]
@@ -61,21 +82,7 @@ fn validate_password(password: &str) -> Result<(), ValidationError> {
 }
 
 fn validate_login_identifier(req: &LoginRequest) -> Result<(), ValidationError> {
-    let has_email = req.email.as_deref().is_some_and(|s| !s.trim().is_empty());
-    let has_username = req.username.as_deref().is_some_and(|s| !s.trim().is_empty());
-    match (has_email, has_username) {
-        (false, false) => {
-            let mut e = ValidationError::new("missing_identifier");
-            e.message = Some("either email or username must be provided".into());
-            Err(e)
-        }
-        (true, true) => {
-            let mut e = ValidationError::new("ambiguous_identifier");
-            e.message = Some("provide either email or username, not both".into());
-            Err(e)
-        }
-        _ => Ok(()),
-    }
+    validate_identifiers(req.email.as_deref(), req.username.as_deref())
 }
 
 /// Account details submitted to the registration endpoint.
@@ -108,15 +115,26 @@ pub struct RegisterRequest {
 /// The refresh token is shown to the client once and stored only as a digest, so
 /// it cannot be retrieved again after this response.
 #[derive(Debug, Serialize, Deserialize)]
-pub struct LoginResponse {
+pub struct AuthResponse {
     /// Summary of the authenticated user (`username`, `email`, `display_name`).
     pub user: UserResponse,
     /// Short-lived JWT for authenticated requests.
-    pub access_token: String,
+    pub access_token: TokenResponse,
     /// Opaque, database-backed token used to obtain a new pair.
-    pub refresh_token: String,
-    /// Scheme the client should use in `Authorization`, currently `Bearer`.
-    pub token_type: String,
+    pub refresh_token: TokenResponse,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TokenResponse {
+    pub value: String,
+    pub expires_in: u64,
+    pub kind: TokenKind
+}
+
+#[derive(Debug, Serialize, Deserialize, Eq, PartialEq)]
+pub enum TokenKind {
+    Bearer,
+    Refresh,
 }
 
 /// User Info along with tokens in login response
@@ -156,6 +174,58 @@ pub struct SessionResponse {
     pub current: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize, Validate)]
+pub struct RefreshRequest {
+    #[validate(length(min = 1))]
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RefreshResponse {
+    pub new_access_token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MyUserResponse {
+    pub id: Uuid,
+    pub username: String,
+    pub email: String,
+    pub email_verified_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+
+pub struct MyProfileResponse {
+    pub id: Uuid,
+    pub name: String,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    pub about: Option<String>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MeResponse {
+    pub user: MyUserResponse,
+    pub profile: MyProfileResponse,
+}
+
+#[derive(Debug,  Deserialize, Validate)]
+#[validate(schema(function = "validate_forgot_password_identifiers"))]
+pub struct ForgotPasswordRequest {
+    #[validate(email(message = "email must be a valid email"))]
+    pub email: Option<String>,
+    #[validate(length(min = 1, max = 30))]
+    pub username: Option<String>,
+}
+
+fn validate_forgot_password_identifiers(forgot_password_request: &ForgotPasswordRequest) -> Result<(), ValidationError> {
+    validate_identifiers(forgot_password_request.username.as_deref(), forgot_password_request.email.as_deref())
+}
+
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -167,6 +237,7 @@ mod test {
             email: Some("some_email@gmail.com".to_string()),
             password: "password".to_string(),
         };
+
 
         req.validate().unwrap();
     }

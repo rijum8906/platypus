@@ -35,7 +35,7 @@ async fn seed_session(pool: &sqlx::PgPool, email: &str) -> (Uuid, Uuid) {
 
     auth::login(
         pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: None,
             email: Some(email.into()),
@@ -103,7 +103,7 @@ async fn logout_leaves_other_sessions_of_the_same_user_alone(pool: PgPool) {
     // A second login from another device creates another session.
     auth::login(
         &pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: None,
             email: Some("carol@example.com".into()),

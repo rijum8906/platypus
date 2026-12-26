@@ -8,7 +8,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth_service::auth::LoginResponse;
+use contracts::auth_service::auth::AuthResponse;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -40,8 +40,8 @@ async fn login(app: Router, email: &str, password: &str) -> String {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
-    parsed.access_token
+    let parsed: AuthResponse = serde_json::from_slice(&bytes).unwrap();
+    parsed.access_token.value
 }
 
 /// Sends `POST /api/v1/auth/logout` with an optional bearer token.

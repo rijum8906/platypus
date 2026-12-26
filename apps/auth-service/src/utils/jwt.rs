@@ -47,7 +47,7 @@ impl Display for TokenKind {
 ///
 /// Returns a [`jsonwebtoken::errors::Error`] when the secret is unusable as an
 /// HMAC key or serialization of the claims fails.
-pub fn sign_access_token(
+pub fn sign_token(
     user_id: Uuid,
     session_id: Uuid,
     secret: &str,
@@ -77,7 +77,7 @@ mod tests {
     fn sign_and_decode_roundtrip() {
         let uid = Uuid::new_v4();
         let sid = Uuid::new_v4();
-        let token = sign_access_token(uid, sid, "test-secret", 600).unwrap();
+        let token = sign_token(uid, sid, "test-secret", 600).unwrap();
 
         let data = decode::<AccessClaims>(
             &token,
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn wrong_secret_rejects() {
-        let token = sign_access_token(Uuid::new_v4(), Uuid::new_v4(), "secret-a", 600).unwrap();
+        let token = sign_token(Uuid::new_v4(), Uuid::new_v4(), "secret-a", 600).unwrap();
         let result = decode::<AccessClaims>(
             &token,
             &DecodingKey::from_secret(b"secret-b").unwrap(),
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn ttl_reflected_in_exp() {
         let uid = Uuid::new_v4();
-        let token = sign_access_token(uid, Uuid::new_v4(), "s", 60).unwrap();
+        let token = sign_token(uid, Uuid::new_v4(), "s", 60).unwrap();
         let data = decode::<AccessClaims>(
             &token,
             &DecodingKey::from_secret(b"s").unwrap(),

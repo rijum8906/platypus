@@ -25,7 +25,7 @@ fn claims(user_id: Uuid, session_id: Uuid) -> AccessClaims {
 async fn login(pool: &PgPool, user_id: Uuid, email: &str) -> Uuid {
     auth::login(
         pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: None,
             email: Some(email.into()),

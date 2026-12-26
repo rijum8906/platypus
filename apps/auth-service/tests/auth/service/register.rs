@@ -3,7 +3,7 @@
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
-use contracts::auth_service::auth::RegisterRequest;
+use contracts::auth_service::auth::{RegisterRequest, TokenKind};
 
 use sqlx::PgPool;
 
@@ -22,16 +22,16 @@ fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
 async fn register_creates_account_and_session(pool: PgPool) {
     let resp = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("erin@example.com", "erin", "Hunter2!"),
         test_context(),
     )
     .await
     .expect("register should succeed");
 
-    assert!(!resp.access_token.is_empty());
-    assert!(!resp.refresh_token.is_empty());
-    assert_eq!(resp.token_type, "Bearer");
+    assert!(!resp.access_token.value.is_empty());
+    assert!(!resp.refresh_token.value.is_empty());
+    assert_eq!(resp.access_token.kind, TokenKind::Bearer);
 
     // Account was stored with a real Argon2 hash, not the plaintext.
     let (email, username, password_hash): (String, String, String) =
@@ -57,7 +57,7 @@ async fn register_creates_account_and_session(pool: PgPool) {
 async fn register_rejects_invalid_email_and_username(pool: PgPool) {
     let err = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("  Erin@Example.COM  ", "  erin  ", "Hunter2!"),
         test_context(),
     )
@@ -96,7 +96,7 @@ async fn register_rejects_weak_passwords(pool: PgPool) {
     for (email, password) in cases {
         let err = auth::register(
             &pool,
-            &test_config(),
+            test_config(),
             request(email, "validuser", &password),
             test_context(),
         )
@@ -128,7 +128,7 @@ async fn register_rejects_invalid_usernames(pool: PgPool) {
     for username in cases {
         let err = auth::register(
             &pool,
-            &test_config(),
+            test_config(),
             request("user@example.com", username, "Hunter2!"),
             test_context(),
         )
@@ -159,7 +159,7 @@ async fn register_rejects_duplicate_email(pool: PgPool) {
 
     let err = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("dup@example.com", "different", "Hunter2!"),
         test_context(),
     )
@@ -182,7 +182,7 @@ async fn register_rejects_duplicate_username(pool: PgPool) {
 
     let err = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("new@example.com", "taken", "Hunter2!"),
         test_context(),
     )
@@ -226,7 +226,7 @@ async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
 
     let err = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("rollback@example.com", "rollback", "Hunter2!"),
         test_context(),
     )
@@ -257,7 +257,7 @@ async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
 async fn register_rejects_empty_fields(pool: PgPool) {
     let err = auth::register(
         &pool,
-        &test_config(),
+        test_config(),
         request("   ", "  ", ""),
         test_context(),
     )

@@ -101,15 +101,13 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>
 pub async fn find_by_id_and_user_id(
     pool: &PgPool,
     id: Uuid,
-    user_id: Uuid
+    user_id: Uuid,
 ) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>(
-        "SELECT * FROM sessions WHERE id = $1 AND user_id = $2",
-    )
-    .bind(id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1 AND user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
 }
 
 /// Fetches a session by its stored refresh-token digest.
@@ -221,6 +219,17 @@ pub async fn revoke_by_id_and_user_id(pool: &PgPool, id: Uuid, user_id: Uuid) ->
         .bind(user_id)
         .execute(pool)
         .await?;
+
+    Ok(res.rows_affected())
+}
+
+pub async fn revoke_all_active_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<u64> {
+    let res = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(pool)
+    .await?;
 
     Ok(res.rows_affected())
 }

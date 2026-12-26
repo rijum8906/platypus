@@ -2,7 +2,7 @@
 
 use auth_service::services::auth;
 use common::error::api::ApiError;
-use contracts::auth_service::auth::LoginRequest;
+use contracts::auth_service::auth::{LoginRequest, TokenKind};
 
 use sqlx::PgPool;
 
@@ -15,7 +15,7 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
 
     let resp = auth::login(
         &pool,
-        &cfg,
+        cfg,
         LoginRequest {
             username: None,
             email: Some("alice@example.com".to_string()),
@@ -26,9 +26,9 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
     .await
     .expect("login should succeed");
 
-    assert!(!resp.access_token.is_empty());
-    assert!(!resp.refresh_token.is_empty());
-    assert_eq!(resp.token_type, "Bearer");
+    assert!(!resp.access_token.value.is_empty());
+    assert!(!resp.refresh_token.value.is_empty());
+    assert_eq!(resp.access_token.kind, TokenKind::Bearer);
 
     // Refresh token was persisted as a session
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
@@ -45,7 +45,7 @@ async fn login_succeeds_with_username(pool: PgPool) {
 
     let resp = auth::login(
         &pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: Some("alice".to_string()),
             email: None,
@@ -56,8 +56,8 @@ async fn login_succeeds_with_username(pool: PgPool) {
     .await
     .expect("login with username should succeed");
 
-    assert!(!resp.access_token.is_empty());
-    assert_eq!(resp.token_type, "Bearer");
+    assert!(!resp.access_token.value.is_empty());
+    assert_eq!(resp.access_token.kind, TokenKind::Bearer);
 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
         .bind(uid)
@@ -80,7 +80,7 @@ async fn login_rejects_missing_or_ambiguous_identifier(pool: PgPool) {
     for (username, email) in cases {
         let err = auth::login(
             &pool,
-            &test_config(),
+            test_config(),
             LoginRequest {
                 username,
                 email,
@@ -101,7 +101,7 @@ async fn login_rejects_wrong_password_with_401_semantics(pool: PgPool) {
 
     let err = auth::login(
         &pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: None,
             email: Some("bob@example.com".into()),
@@ -126,7 +126,7 @@ async fn login_rejects_wrong_password_with_401_semantics(pool: PgPool) {
 async fn login_rejects_unknown_email_with_same_error(pool: PgPool) {
     let err = auth::login(
         &pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
             username: None,
             email: Some("nobody@example.com".into()),
