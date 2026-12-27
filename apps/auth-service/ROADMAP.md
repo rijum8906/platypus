@@ -30,13 +30,16 @@ Status key:
 | `POST` | `/api/v1/auth/password/change` | Bearer | Done | Verifies the current password, sets a new one, and revokes other sessions. |
 | `POST` | `/api/v1/auth/password/forgot` | None | Partial | Stores a reset token. Email delivery is missing; unknown accounts get an error; no status or deleted check. |
 | `POST` | `/api/v1/auth/password/reset` | None | Done | Consumes a reset token once, sets the new password, and revokes all sessions. |
+| `POST` | `/api/v1/auth/email/change` | Bearer | Partial | Checks the current password and stores a `change_email` token with the new address. Email delivery is missing. |
+| `POST` | `/api/v1/auth/email/change/confirm` | None | Done | Consumes the token once, sets the new email, marks it verified, and revokes all sessions. No notice to the old address yet. |
 | `POST` | `/api/v1/auth/email/verify/request` | Bearer | Partial | Stores an email verification token. Email delivery is missing; verified accounts get `204` without a new token. |
 | `POST` | `/api/v1/auth/email/verify` | None | Done | Consumes a verification token once and sets `email_verified_at`. |
 
 ### Existing pieces not wired yet
 
 - The `tokens` table, `TokenScope` model, scoped-token helpers, and
-  `SCOPED_TOKEN_TTL` config are used by password reset and email verification.
+  `SCOPED_TOKEN_TTL` config are used by password reset, email verification, and
+  email change.
 - The `oauth_accounts` table and `OauthAccount` model exist. No OAuth flow uses
   them yet. The migration column is `provided_email`, while the model field is
   `provider_email`; choose one name before you add the repository.
@@ -145,8 +148,8 @@ account deletion.
 | Method | Path | Auth | Purpose | Status |
 |--------|------|------|---------|--------|
 | `DELETE` | `/api/v1/auth/me` | Bearer | Soft-delete the account, set `status = 'deleted'`, and revoke all sessions. | Missing |
-| `POST` | `/api/v1/auth/email/change` | Bearer | Create an email change token and send it to the new address. | Missing |
-| `POST` | `/api/v1/auth/email/change/confirm` | None | Consume the token, update the email, and mark it verified. | Missing |
+| `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, create an email change token, and send it to the new address. | Partial |
+| `POST` | `/api/v1/auth/email/change/confirm` | None | Consume the token, update the email, and mark it verified. | Done |
 | `POST` | `/api/v1/auth/mfa/totp/setup` | Bearer | Start TOTP setup and return the secret and otpauth URI. | Missing |
 | `POST` | `/api/v1/auth/mfa/totp/enable` | Bearer | Verify a code, enable MFA, and return recovery codes once. | Missing |
 | `POST` | `/api/v1/auth/mfa/verify` | None (challenge token) | Finish login when MFA is enabled and issue tokens. | Missing |
@@ -155,13 +158,18 @@ account deletion.
 
 ### Code work
 
+- Done: `services::auth::change_email` and `confirm_change_email`,
+  `repositories::user::update_email_and_mark_verified`, the `change_email`
+  token scope, contracts, handlers, routes, and tests. The confirm step revokes
+  all sessions in the same transaction.
+- Missing: send the confirmation link to the new address, and send a notice to
+  the old address after the change.
 - Add a migration for MFA settings (TOTP secret, enabled flag, recovery code
-  hashes) and add `email_change` to the `tokens.scope` check constraint.
+  hashes).
 - Login response needs a mode: when MFA is enabled, return a short-lived MFA
   challenge token instead of access and refresh tokens. Do not issue full
   tokens until `mfa/verify` succeeds.
 - Add services, repositories, contracts, and tests for every endpoint above.
-- Send a notice to the old email address when the email changes.
 - Make `DELETE /api/v1/auth/me` require the current password. It should also
   cancel pending tokens for that user.
 

@@ -15,9 +15,9 @@ use axum::{
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
-    AuthResponse, EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
-    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest,
-    SessionResponse,
+    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, EmailVerifyRequest,
+    ForgotPasswordRequest, LoginRequest, MeResponse, PasswordChangeRequest,
+    PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest, SessionResponse,
 };
 use contracts::auth_service::profile::ProfileResponse;
 use contracts::auth_service::session::LogoutAllResponse;
@@ -245,6 +245,51 @@ pub async fn reset_password(
     Json(req): Json<PasswordResetRequest>,
 ) -> ApiResult<StatusCode> {
     services::auth::reset_password(&state.db, state.config, ctx, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/change`
+///
+/// Starts an email change for the authenticated caller. The caller must send
+/// their current password. Replies `204 No Content`; delivery is not
+/// implemented yet, so the token is stored in the database only.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the body is malformed or the new
+///   email equals the current one.
+/// - `401` when the bearer token is missing, invalid, or expired, or the
+///   password does not match.
+/// - `409` ([`ApiError::AccountAlreadyExists`]) when another account uses the
+///   new email.
+/// - `500` when the lookup, signing, or insert fails.
+pub async fn change_email(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<ChangeEmailRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::change_email(&state.db, state.config, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/change/confirm`
+///
+/// Consumes a change-email token, sets the new email, marks it verified, and
+/// revokes all sessions. Replies `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the token is missing or empty.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used.
+/// - `409` ([`ApiError::AccountAlreadyExists`]) when another account uses the
+///   new email.
+/// - `500` when the transaction or update fails.
+pub async fn confirm_change_email(
+    State(state): State<AppState>,
+    Json(req): Json<ChangeEmailConfirmRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::confirm_change_email(&state.db, state.config, req).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

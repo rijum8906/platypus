@@ -141,6 +141,35 @@ where
     Ok(res.rows_affected())
 }
 
+/// Replaces the user's email and marks it verified.
+///
+/// Returns the number of rows updated; `0` means the user does not exist.
+///
+/// # Errors
+///
+/// - [`ApiError::AccountAlreadyExists`] when another account already uses the
+///   new email.
+/// - [`ApiError::Internal`] when the update fails.
+pub async fn update_email_and_mark_verified<'e, E>(
+    executor: E,
+    id: Uuid,
+    email: &str,
+) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
+    let res = sqlx::query(
+        "UPDATE users SET email = $1, email_verified_at = now() WHERE id = $2",
+    )
+    .bind(email)
+    .bind(id)
+    .execute(executor)
+    .await
+    .map_err(|e| super::map_insert_error(e, ApiError::AccountAlreadyExists))?;
+
+    Ok(res.rows_affected())
+}
+
 /// Clears `deleted_at` on a user row and returns the number of rows changed.
 ///
 /// # Errors

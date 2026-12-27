@@ -129,6 +129,8 @@ pub enum TokenScope {
     EmailVerification,
     /// Lets the user set a new password.
     PasswordReset,
+    /// Confirms a new email address before it replaces the current one.
+    ChangeEmail,
 }
 
 impl fmt::Display for TokenScope {
@@ -139,6 +141,9 @@ impl fmt::Display for TokenScope {
             }
             TokenScope::PasswordReset => {
                 write!(f, "password_reset")
+            }
+            TokenScope::ChangeEmail => {
+                write!(f, "change_email")
             }
         }
     }

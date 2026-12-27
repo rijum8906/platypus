@@ -2,7 +2,7 @@
 
 Source: `apps/auth-service/src/services/auth/mod.rs`
 
-Functions covered: `register`, `login`, `refresh`, `me`, `change_password`, `forgot_password`, `reset_password`, `request_email_verification`, `verify_email`.
+Functions covered: `register`, `login`, `refresh`, `me`, `change_password`, `forgot_password`, `reset_password`, `change_email`, `confirm_change_email`, `request_email_verification`, `verify_email`.
 
 ## `services::auth::register` — `POST /api/v1/auth/register`
 
@@ -98,6 +98,43 @@ File: `reset_password.rs`
 - `reset_password_rolls_back_the_token_when_the_password_update_fails` : A trigger makes the password update fail; the token stays unused and the old password still works.
 - `reset_password_concurrent_same_token_lets_only_one_succeed` : Two resets with the same token run in parallel; exactly one succeeds and one returns `InvalidAuth`; the token ends up used.
 - `reset_password_returns_internal_when_the_password_update_affects_no_rows` : A trigger skips the password update so it affects 0 rows; returns `Internal` and the token use rolls back.
+
+## `services::auth::change_email` — `POST /api/v1/auth/email/change`
+
+File: `change_email.rs`
+
+- `change_email_stores_a_token` : Correct password stores one unused, unexpired `change_email` token for the caller.
+- `change_email_rejects_a_wrong_password` : Wrong password returns `InvalidAuth` and stores no token.
+- `change_email_rejects_a_malformed_subject` : Non-UUID `sub` returns `InvalidAuth`.
+- `change_email_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+- `change_email_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth` and gets no token.
+- `change_email_rejects_a_suspended_user` : A suspended user returns `InvalidAuth` and gets no token.
+- `change_email_rejects_missing_or_invalid_fields` : Empty password and invalid new email fail validation with both fields; no token is stored.
+- `change_email_rejects_the_same_email` : The new email equals the current email (ignoring case); returns `Validation` with field `new_email` and stores no token.
+- `change_email_rejects_an_email_already_in_use` : An email owned by another user returns `AccountAlreadyExists` and stores no token.
+
+> Notes: email delivery is not implemented yet (TODO in the service); these tests cover token storage only. The new email is carried in the signed token claims (`sign_email_change_token`), checked by the JWT unit test `email_change_token_roundtrip`.
+
+## `services::auth::confirm_change_email` — `POST /api/v1/auth/email/change/confirm`
+
+File: `confirm_change_email.rs`
+
+- `confirm_change_email_updates_email_verifies_and_revokes_sessions` : Sets the new email, sets `email_verified_at`, marks the token used, and revokes all active sessions.
+- `confirm_change_email_rejects_a_reused_token` : A second confirm with the same token returns `InvalidAuth`.
+- `confirm_change_email_rejects_an_expired_row` : The JWT is still valid, but the stored row's `expires_at` is in the past; returns `InvalidAuth`, keeps the old email, and keeps the token unused.
+- `confirm_change_email_rejects_a_token_with_the_wrong_row_scope` : A token signed for `change_email` with a `password_reset` row returns `InvalidAuth`.
+- `confirm_change_email_rejects_a_jwt_scope_that_differs_from_the_row` : The JWT claim says `password_reset` while the row says `change_email`; returns `InvalidAuth`.
+- `confirm_change_email_rejects_a_token_without_a_new_email_claim` : Correct scope on both JWT and row, but no target email in the claims; returns `InvalidAuth`.
+- `confirm_change_email_rejects_a_token_for_another_user` : A token signed for Alice with a row stored for Bob returns `InvalidAuth`.
+- `confirm_change_email_rejects_a_malformed_token` : A non-JWT token returns `InvalidAuth`.
+- `confirm_change_email_rejects_an_empty_token` : Empty token fails validation with field `token`.
+- `confirm_change_email_rejects_an_unknown_token` : A valid signed token with no stored row returns `InvalidAuth`.
+- `confirm_change_email_rejects_an_email_already_in_use_and_rolls_back` : The new email is taken by another user; returns `AccountAlreadyExists`, keeps the old email, and keeps the token unused.
+- `confirm_change_email_rolls_back_token_when_update_fails` : A trigger makes the user update fail; returns `Internal`, keeps the token unused, and keeps the old email.
+- `confirm_change_email_returns_internal_when_update_affects_no_rows` : A trigger skips the user update so it affects 0 rows; returns `Internal` and the token use rolls back.
+- `confirm_change_email_concurrent_same_token_lets_only_one_succeed` : Two parallel confirms with the same token: exactly one succeeds and one returns `InvalidAuth`; the token ends up used.
+
+> Note: a notice to the old email address is not sent yet (TODO in the service).
 
 ## `services::auth::request_email_verification` — `POST /api/v1/auth/email/verify/request`
 

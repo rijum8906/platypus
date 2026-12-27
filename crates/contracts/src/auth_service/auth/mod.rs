@@ -248,6 +248,34 @@ pub struct EmailVerifyRequest {
     pub token: String,
 }
 
+/// Body for `POST /api/v1/auth/email/change`.
+#[derive(Deserialize, Validate)]
+pub struct ChangeEmailRequest {
+    /// Current password, checked before a change-email token is issued.
+    #[validate(length(min = 1, max = 128))]
+    pub password: String,
+    /// New email address to confirm.
+    #[validate(email(message = "email must be a valid email"))]
+    pub new_email: String,
+}
+
+impl std::fmt::Debug for ChangeEmailRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangeEmailRequest")
+            .field("password", &"[REDACTED]")
+            .field("new_email", &self.new_email)
+            .finish()
+    }
+}
+
+/// Body for `POST /api/v1/auth/email/change/confirm`.
+#[derive(Debug, Serialize, Deserialize, Validate)]
+pub struct ChangeEmailConfirmRequest {
+    /// Signed change-email token sent to the new address.
+    #[validate(length(min = 1, max = 4096))]
+    pub token: String,
+}
+
 
 #[cfg(test)]
 mod test {

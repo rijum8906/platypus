@@ -88,6 +88,10 @@ pub struct ScopedClaims {
     pub exp: i64,
     /// Token family marker, always `"scoped"`.
     pub kind: TokenKind,
+    /// New email address for a `change_email` token. Present only for that
+    /// scope, and signed so the confirm step can trust it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_email: Option<String>,
 }
 
 /// Signs a scoped token for `user_id` and `token_scope` that expires after
@@ -112,7 +116,41 @@ pub fn sign_scoped_token(
         scope: token_scope,
         iat: now.timestamp(),
         exp: (now + Duration::seconds(ttl_secs)).timestamp(),
-        kind: TokenKind::Scoped
+        kind: TokenKind::Scoped,
+        new_email: None,
+    };
+
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes())?,
+    )
+}
+
+/// Signs a `change_email` scoped token that carries the target address.
+///
+/// The new email is stored in the signed claims, so the confirm step can
+/// trust it without a database column. Callers should also store the token
+/// digest so it can be used only once.
+///
+/// # Errors
+///
+/// Returns a [`jsonwebtoken::errors::Error`] when the secret is unusable as an
+/// HMAC key or serialization of the claims fails.
+pub fn sign_email_change_token(
+    user_id: Uuid,
+    new_email: &str,
+    secret: &str,
+    ttl_secs: i64,
+) -> Result<String, jsonwebtoken::errors::Error> {
+    let now = Utc::now();
+    let claims = ScopedClaims {
+        sub: user_id.to_string(),
+        scope: TokenScope::ChangeEmail,
+        iat: now.timestamp(),
+        exp: (now + Duration::seconds(ttl_secs)).timestamp(),
+        kind: TokenKind::Scoped,
+        new_email: Some(new_email.to_string()),
     };
 
     encode(
@@ -187,6 +225,18 @@ mod tests {
             &Validation::default(),
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn email_change_token_roundtrip() {
+        let uid = Uuid::new_v4();
+        let token = sign_email_change_token(uid, "new@example.com", "test-secret", 600).unwrap();
+
+        let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
+
+        assert_eq!(claims.sub, uid.to_string());
+        assert_eq!(claims.scope, TokenScope::ChangeEmail);
+        assert_eq!(claims.new_email.as_deref(), Some("new@example.com"));
     }
 
     #[test]
