@@ -161,15 +161,12 @@ pub async fn login(
 /// - [`ApiError::Validation`] when the request body is malformed.
 /// - [`ApiError::TokenRevoked`] when the matching session was revoked.
 /// - [`ApiError::TokenExpired`] when the matching session has expired.
-/// - [`ApiError::InvalidAuth`] when the access token's `sub` is not a UUID.
 /// - [`ApiError::TokenInvalid`] when no session matches the refresh token digest.
 /// - [`ApiError::Internal`] when the lookup or token signing fails.
 pub async fn refresh(
     pool: &PgPool,
     config: Arc<Config>,
     refresh_request: RefreshRequest,
-    ctx: RequestContext,
-    access_claims: AccessClaims,
 ) -> ApiResult<RefreshResponse> {
     refresh_request.validate()?;
 
@@ -186,7 +183,7 @@ pub async fn refresh(
         return Err(ApiError::TokenExpired);
     }
     let access_token = jwt::sign_token(
-        user_id(&access_claims)?,
+        session.user_id,
         session.id,
         &config.access_jwt_secret,
         config.access_token_ttl as i64,

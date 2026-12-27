@@ -293,7 +293,7 @@ pub async fn change_password(
 /// - [`ApiError::InvalidAuth`] when the token is unknown, has the wrong scope,
 ///   belongs to another user, or was already used.
 /// - [`ApiError::Internal`] when the transaction, hashing, or update fails.
-async fn reset_password(
+pub async fn reset_password(
     pool: &PgPool,
     config: Arc<Config>,
     request_context: RequestContext,

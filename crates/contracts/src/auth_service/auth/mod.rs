@@ -224,7 +224,7 @@ fn validate_forgot_password_identifiers(forgot_password_request: &ForgotPassword
     validate_identifiers(forgot_password_request.username.as_deref(), forgot_password_request.email.as_deref())
 }
 
-#[derive(Debug, Serialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate)]
 pub struct PasswordChangeRequest {
     #[validate(length(min = 1, max = 128))]
     pub old_password: String,
@@ -232,7 +232,7 @@ pub struct PasswordChangeRequest {
     pub new_password: String,
 }
 
-#[derive(Debug, Serialize, Validate)]
+#[derive(Debug, Serialize, Deserialize, Validate)]
 pub struct PasswordResetRequest {
     #[validate(length(min = 1))]
     pub token: String,

@@ -15,10 +15,11 @@ use axum::{
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
-    AuthResponse, LoginRequest, MeResponse, RefreshRequest, RefreshResponse, RegisterRequest,
-    SessionResponse,
+    AuthResponse, ForgotPasswordRequest, LoginRequest, MeResponse, PasswordChangeRequest,
+    PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest, SessionResponse,
 };
 use contracts::auth_service::profile::ProfileResponse;
+use contracts::auth_service::session::LogoutAllResponse;
 use uuid::Uuid;
 
 /// `POST /api/v1/auth/register`
@@ -101,18 +102,9 @@ pub async fn logout(State(state): State<AppState>, claims: AccessClaims) -> ApiR
 /// - `500` when the session lookup or token signing fails.
 pub async fn refresh(
     State(state): State<AppState>,
-    refresh_request: RefreshRequest,
-    request_context: RequestContext,
-    access_claims: AccessClaims,
+    Json(req): Json<RefreshRequest>,
 ) -> ApiResult<Json<RefreshResponse>> {
-    let resp = services::auth::refresh(
-        &state.db,
-        state.config,
-        refresh_request,
-        request_context,
-        access_claims,
-    )
-    .await?;
+    let resp = services::auth::refresh(&state.db, state.config, req).await?;
     Ok(Json(resp))
 }
 
@@ -173,6 +165,85 @@ pub async fn revoke_session(
     })?;
 
     services::session::revoke_session(&state.db, claims, session_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/logout-all`
+///
+/// Revokes every active session that belongs to the caller, including the
+/// current one, and returns how many sessions were ended.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `500` when the transaction or revoke query fails.
+pub async fn logout_all(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+) -> ApiResult<Json<LogoutAllResponse>> {
+    let resp = services::session::logout_all(&state.db, claims).await?;
+    Ok(Json(resp))
+}
+
+/// `POST /api/v1/auth/password/change`
+///
+/// Verifies the caller's current password, sets the new one, and revokes every
+/// other session. The current session stays active.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or the new password fails the
+///   password policy.
+/// - `401` when the bearer token is missing, invalid, or expired, or when
+///   `old_password` does not match.
+/// - `500` when hashing, the transaction, the update, or the revoke fails.
+pub async fn change_password(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<PasswordChangeRequest>,
+) -> ApiResult<StatusCode> {
+    services::session::change_password(&state.db, state.config, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/password/forgot`
+///
+/// Starts the password reset flow for an account, found by email or username.
+/// Replies `204 No Content` so the response does not reveal whether the account
+/// exists.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or has neither or both identifiers.
+/// - `401` ([`ApiError::InvalidCredentials`]) when no account matches.
+/// - `500` when the lookup, signing, or insert fails.
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Json(req): Json<ForgotPasswordRequest>,
+) -> ApiResult<StatusCode> {
+    services::session::forgot_password(&state.db, state.config, ctx, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/password/reset`
+///
+/// Consumes a reset token, sets the new password, and revokes the token so it
+/// cannot be reused.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or the new password fails the
+///   password policy.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used.
+/// - `500` when hashing, the transaction, or the update fails.
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Json(req): Json<PasswordResetRequest>,
+) -> ApiResult<StatusCode> {
+    services::session::reset_password(&state.db, state.config, ctx, req).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
