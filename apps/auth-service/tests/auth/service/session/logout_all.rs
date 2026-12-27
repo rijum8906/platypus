@@ -72,7 +72,27 @@ async fn logout_all_revokes_every_session_and_reports_the_count(pool: PgPool) {
     assert_eq!(resp.device_count, 2);
     assert_eq!(active_sessions(&pool, user_id).await, 0);
 
+    // The current session (the one named by `sid`) is revoked too.
+    let current_active: bool =
+        sqlx::query_scalar("SELECT revoked_at IS NULL FROM sessions WHERE id = $1")
+            .bind(second)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!current_active);
+
     let _ = first;
+}
+
+#[sqlx::test]
+async fn logout_all_with_no_sessions_returns_zero(pool: PgPool) {
+    let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
+
+    let resp = session::logout_all(&pool, claims(user_id, Uuid::new_v4()))
+        .await
+        .expect("logout_all with no sessions should succeed");
+
+    assert_eq!(resp.device_count, 0);
 }
 
 #[sqlx::test]

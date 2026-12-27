@@ -9,10 +9,10 @@
 
 mod v1;
 
-use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
+use axum::{Router, routing::get};
 
-use crate::{routes::v1::api_v1, state::AppState};
 use crate::handlers::health::health;
+use crate::{routes::v1::api_v1, state::AppState};
 
 /// Builds the complete router with `state` attached.
 pub fn router(state: AppState) -> Router {

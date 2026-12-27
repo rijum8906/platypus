@@ -144,3 +144,142 @@ async fn login_rejects_unknown_email_with_same_error(pool: PgPool) {
     // Same variant as wrong-password — no enumeration
     assert!(matches!(err, ApiError::InvalidCredentials));
 }
+
+#[sqlx::test]
+async fn login_rejects_a_corrupt_password_hash_as_invalid_credentials(pool: PgPool) {
+    seed_user(&pool, "corrupt@example.com", "Hunter2!").await;
+    sqlx::query("UPDATE users SET password_hash = 'not-a-phc-string'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = auth::login(
+        &pool,
+        test_config(),
+        LoginRequest {
+            username: None,
+            email: Some("corrupt@example.com".into()),
+            password: "Hunter2!".into(),
+        },
+        test_context(),
+    )
+    .await
+    .expect_err("a corrupt stored hash must not verify");
+
+    assert!(matches!(err, ApiError::InvalidCredentials));
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn login_rejects_a_soft_deleted_user(pool: PgPool) {
+    let user_id = seed_user(&pool, "deleted@example.com", "Hunter2!").await;
+    sqlx::query("UPDATE users SET deleted_at = now(), status = 'deleted' WHERE id = $1")
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = auth::login(
+        &pool,
+        test_config(),
+        LoginRequest {
+            username: None,
+            email: Some("deleted@example.com".into()),
+            password: "Hunter2!".into(),
+        },
+        test_context(),
+    )
+    .await
+    .expect_err("soft-deleted user must not log in");
+
+    assert!(matches!(err, ApiError::InvalidCredentials));
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn login_rejects_a_suspended_user(pool: PgPool) {
+    let user_id = seed_user(&pool, "suspended@example.com", "Hunter2!").await;
+    sqlx::query("UPDATE users SET status = 'suspended' WHERE id = $1")
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = auth::login(
+        &pool,
+        test_config(),
+        LoginRequest {
+            username: None,
+            email: Some("suspended@example.com".into()),
+            password: "Hunter2!".into(),
+        },
+        test_context(),
+    )
+    .await
+    .expect_err("suspended user must not log in");
+
+    assert!(matches!(err, ApiError::InvalidCredentials));
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn login_creates_a_separate_session_each_time(pool: PgPool) {
+    let user_id = seed_user(&pool, "multi@example.com", "Hunter2!").await;
+
+    for _ in 0..2 {
+        auth::login(
+            &pool,
+            test_config(),
+            LoginRequest {
+                username: None,
+                email: Some("multi@example.com".into()),
+                password: "Hunter2!".into(),
+            },
+            test_context(),
+        )
+        .await
+        .expect("login should succeed");
+    }
+
+    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sessions, 2);
+}
+
+#[sqlx::test]
+async fn login_rejects_a_username_with_the_wrong_case(pool: PgPool) {
+    seed_user(&pool, "case@example.com", "Hunter2!").await;
+
+    let err = auth::login(
+        &pool,
+        test_config(),
+        LoginRequest {
+            username: Some("Case".into()),
+            email: None,
+            password: "Hunter2!".into(),
+        },
+        test_context(),
+    )
+    .await
+    .expect_err("usernames are case-sensitive");
+
+    assert!(matches!(err, ApiError::InvalidCredentials));
+}

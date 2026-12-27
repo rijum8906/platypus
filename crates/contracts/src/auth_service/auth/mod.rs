@@ -10,13 +10,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use validator::{Validate, ValidationError};
 
-pub const USERNAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+pub static USERNAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z0-9._]{3,30}$").unwrap()
 });
 
 fn validate_identifiers(email: Option<&str>, username: Option<&str>) -> Result<(), ValidationError> {
-    let has_email = email.as_deref().is_some_and(|s| !s.trim().is_empty());
-    let has_username = username.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_email = email.is_some_and(|s| !s.trim().is_empty());
+    let has_username = username.is_some_and(|s| !s.trim().is_empty());
     match (has_email, has_username) {
         (false, false) => {
             let mut e = ValidationError::new("missing_identifier");

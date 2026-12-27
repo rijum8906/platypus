@@ -46,6 +46,24 @@ async fn profile_returns_the_public_fields(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn profile_returns_none_for_unset_optional_fields(pool: PgPool) {
+    let user_id = seed_user(&pool, "new@example.com", "Hunter2!").await;
+    let profile_id: Uuid = sqlx::query_scalar("SELECT id FROM profiles WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let resp = profile::profile(&pool, profile_id)
+        .await
+        .expect("profile lookup should succeed");
+
+    assert_eq!(resp.name, "new");
+    assert_eq!(resp.about, None);
+    assert_eq!(resp.avatar_url, None);
+}
+
+#[sqlx::test]
 async fn profile_reports_an_unknown_id_as_not_found(pool: PgPool) {
     let err = profile::profile(&pool, Uuid::new_v4())
         .await

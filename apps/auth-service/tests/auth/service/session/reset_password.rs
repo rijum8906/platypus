@@ -130,6 +130,8 @@ async fn reset_password_rejects_an_expired_token(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
+    // The JWT is still valid (600s TTL); only the stored row's expires_at is in
+    // the past, so this exercises the row expiry check in `use_token`.
     sqlx::query("UPDATE tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1")
         .bind(user_id)
         .execute(&pool)
@@ -260,4 +262,258 @@ async fn reset_password_rejects_a_weak_new_password(pool: PgPool) {
         .await
         .unwrap();
     assert!(!used, "a rejected request must not consume the token");
+}
+
+#[sqlx::test]
+async fn reset_password_rejects_an_unknown_token(pool: PgPool) {
+    let user_id = seed_user(&pool, "frank@example.com", "Hunter2!").await;
+    let cfg = test_config();
+
+    // A correctly signed token that has no stored row for this user.
+    let token = sign_scoped_token(
+        user_id,
+        TokenScope::PasswordReset,
+        &cfg.scoped_jwt_secret,
+        cfg.scoped_token_ttl as i64,
+    )
+    .unwrap();
+
+    let err = session::reset_password(
+        &pool,
+        cfg,
+        test_context(),
+        PasswordResetRequest {
+            token,
+            new_password: "NewPass3!".into(),
+        },
+    )
+    .await
+    .expect_err("unknown token must be rejected");
+
+    assert!(matches!(err, ApiError::InvalidAuth));
+}
+
+#[sqlx::test]
+async fn reset_password_revokes_all_sessions(pool: PgPool) {
+    let user_id = seed_user(&pool, "grace@example.com", "Hunter2!").await;
+    login(&pool, "grace@example.com", "Hunter2!").await.unwrap();
+    login(&pool, "grace@example.com", "Hunter2!").await.unwrap();
+
+    let active_before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(active_before, 2);
+
+    let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
+
+    session::reset_password(
+        &pool,
+        test_config(),
+        test_context(),
+        PasswordResetRequest {
+            token,
+            new_password: "NewPass3!".into(),
+        },
+    )
+    .await
+    .expect("reset_password should succeed");
+
+    let active_after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(active_after, 0, "every session must be revoked");
+}
+
+#[sqlx::test]
+async fn reset_password_rolls_back_the_token_when_the_password_update_fails(pool: PgPool) {
+    let user_id = seed_user(&pool, "heidi@example.com", "Hunter2!").await;
+    let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
+
+    // Failure injection: the password UPDATE fails after the token was marked
+    // used in the same transaction.
+    sqlx::raw_sql(
+        r#"
+        CREATE FUNCTION reject_user_update() RETURNS trigger AS $$
+        BEGIN
+            RAISE EXCEPTION 'user update rejected for test';
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE TRIGGER reject_user_update
+            BEFORE UPDATE ON users
+            FOR EACH ROW EXECUTE FUNCTION reject_user_update();
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("failure-injection trigger should be created");
+
+    let err = session::reset_password(
+        &pool,
+        test_config(),
+        test_context(),
+        PasswordResetRequest {
+            token,
+            new_password: "NewPass3!".into(),
+        },
+    )
+    .await
+    .expect_err("password update failure should fail the reset");
+
+    assert!(matches!(err, ApiError::Internal(_)));
+
+    // The token use rolled back with the failed password update.
+    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!used, "token must stay unused after rollback");
+
+    login(&pool, "heidi@example.com", "Hunter2!")
+        .await
+        .expect("old password must still work after rollback");
+}
+
+#[sqlx::test]
+async fn reset_password_concurrent_same_token_lets_only_one_succeed(pool: PgPool) {
+    let user_id = seed_user(&pool, "ivan@example.com", "Hunter2!").await;
+    let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
+    let cfg = test_config();
+
+    let (first, second) = tokio::join!(
+        session::reset_password(
+            &pool,
+            cfg.clone(),
+            test_context(),
+            PasswordResetRequest {
+                token: token.clone(),
+                new_password: "NewPass3!".into(),
+            },
+        ),
+        session::reset_password(
+            &pool,
+            cfg,
+            test_context(),
+            PasswordResetRequest {
+                token,
+                new_password: "OtherPass4!".into(),
+            },
+        ),
+    );
+
+    let successes = [first.is_ok(), second.is_ok()]
+        .into_iter()
+        .filter(|ok| *ok)
+        .count();
+    assert_eq!(successes, 1, "exactly one reset must consume the token");
+
+    for result in [first, second] {
+        if let Err(err) = result {
+            assert!(matches!(err, ApiError::InvalidAuth));
+        }
+    }
+
+    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(used);
+}
+
+#[sqlx::test]
+async fn reset_password_rejects_a_jwt_scope_that_differs_from_the_row(pool: PgPool) {
+    let user_id = seed_user(&pool, "judy@example.com", "Hunter2!").await;
+    let cfg = test_config();
+
+    // The signed token says email verification, but the stored row says
+    // password reset.
+    let token = sign_scoped_token(
+        user_id,
+        TokenScope::EmailVerification,
+        &cfg.scoped_jwt_secret,
+        cfg.scoped_token_ttl as i64,
+    )
+    .unwrap();
+    repositories::token::insert(
+        &pool,
+        user_id,
+        TokenScope::PasswordReset,
+        &hash_token(&token),
+        Utc::now() + Duration::seconds(cfg.scoped_token_ttl as i64),
+    )
+    .await
+    .unwrap();
+
+    let err = session::reset_password(
+        &pool,
+        cfg,
+        test_context(),
+        PasswordResetRequest {
+            token,
+            new_password: "NewPass3!".into(),
+        },
+    )
+    .await
+    .expect_err("claim scope mismatch must be rejected");
+
+    assert!(matches!(err, ApiError::InvalidAuth));
+}
+
+#[sqlx::test]
+async fn reset_password_returns_internal_when_the_password_update_affects_no_rows(
+    pool: PgPool,
+) {
+    let user_id = seed_user(&pool, "karl@example.com", "Hunter2!").await;
+    let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
+
+    // Failure injection: a BEFORE UPDATE trigger that returns NULL skips the
+    // row, so the password update reports 0 rows affected.
+    sqlx::raw_sql(
+        r#"
+        CREATE FUNCTION skip_user_update() RETURNS trigger AS $$
+        BEGIN
+            RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE TRIGGER skip_user_update
+            BEFORE UPDATE ON users
+            FOR EACH ROW EXECUTE FUNCTION skip_user_update();
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("skipping trigger should be created");
+
+    let err = session::reset_password(
+        &pool,
+        test_config(),
+        test_context(),
+        PasswordResetRequest {
+            token,
+            new_password: "NewPass3!".into(),
+        },
+    )
+    .await
+    .expect_err("0-row password update must be internal");
+
+    assert!(matches!(err, ApiError::Internal(_)));
+
+    // The token use rolled back when the update affected no rows.
+    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!used);
 }

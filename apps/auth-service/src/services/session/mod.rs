@@ -14,11 +14,10 @@ use crate::config::Config;
 use crate::extractor::request_context::RequestContext;
 use crate::models::TokenScope;
 use crate::repositories::session::OrderBy;
-use crate::utils::jwt::{sign_scoped_token, sign_token, verify_scoped_token};
+use crate::utils::jwt::{sign_scoped_token, verify_scoped_token};
 use crate::utils::password::{hash_password, verify_password};
 use crate::utils::token::hash_token;
 use crate::{middlewares::auth::AccessClaims, repositories, services};
-use axum::http::HeaderMap;
 use chrono::{Duration, Utc};
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
@@ -134,7 +133,6 @@ pub async fn logout_all(
     pool: &PgPool,
     access_claims: AccessClaims,
 ) -> ApiResult<LogoutAllResponse> {
-    let session_id = session_id(&access_claims)?;
     let user_id = user_id(&access_claims)?;
 
     let mut tx = pool.begin().await?;
@@ -162,7 +160,7 @@ pub async fn logout_all(
 pub async fn forgot_password(
     pool: &PgPool,
     config: Arc<Config>,
-    request_context: RequestContext,
+    _request_context: RequestContext,
     forgot_password_request: ForgotPasswordRequest,
 ) -> ApiResult<()> {
     forgot_password_request.validate()?;
@@ -185,7 +183,7 @@ pub async fn forgot_password(
     // send the token to the user and the store the hash in the db
     let hash = hash_token(&token);
 
-    let token = repositories::token::insert(
+    let _ = repositories::token::insert(
         pool,
         user.id,
         TokenScope::PasswordReset,
@@ -280,8 +278,9 @@ pub async fn change_password(
 /// Completes the password reset flow with a scoped reset token.
 ///
 /// Verifies the token signature and scope, confirms the stored digest matches
-/// the token's user, then marks the token used and updates the password in one
-/// transaction. A used or mismatched token is rejected.
+/// the token's user, then marks the token used, updates the password, and
+/// revokes every active session of the user in one transaction. A used or
+/// mismatched token is rejected.
 ///
 /// # Errors
 ///
@@ -295,7 +294,7 @@ pub async fn change_password(
 pub async fn reset_password(
     pool: &PgPool,
     config: Arc<Config>,
-    request_context: RequestContext,
+    _request_context: RequestContext,
     password_reset_request: PasswordResetRequest,
 ) -> ApiResult<()> {
     password_reset_request.validate()?;
@@ -320,6 +319,12 @@ pub async fn reset_password(
     // token minted for another purpose (e.g. email verification) could reach
     // this handler and reset the password.
     if token.scope != TokenScope::PasswordReset {
+        return Err(ApiError::InvalidAuth);
+    }
+
+    // The scope signed in to the token must match the stored row, so a token
+    // for one purpose cannot use a row stored for another.
+    if scoped_claims.scope != token.scope {
         return Err(ApiError::InvalidAuth);
     }
 
@@ -363,8 +368,12 @@ pub async fn reset_password(
         )));
     }
 
-    // Committing is the point of no return: the token is consumed and the
-    // password is updated together, or neither change lands.
+    // Every device of the user must sign in again after a password reset.
+    repositories::session::revoke_all_active_by_user_id(&mut *tx, token.user_id).await?;
+
+    // Committing is the point of no return: the token is consumed, the
+    // password is updated, and sessions are revoked together, or none of it
+    // lands.
     tx.commit().await?;
 
     Ok(())
@@ -372,9 +381,9 @@ pub async fn reset_password(
 
 /// Lists the caller's active sessions, newest first.
 ///
-/// Revoked and expired sessions are omitted by the query itself, and the entry
-/// matching the access token's `sid` is marked `current` so a client can label
-/// "this device" without a second request.
+/// Revoked sessions are omitted by the query and expired sessions are filtered
+/// out here, and the entry matching the access token's `sid` is marked
+/// `current` so a client can label "this device" without a second request.
 ///
 /// # Flow
 ///
@@ -419,8 +428,11 @@ pub async fn list_sessions(
     )
     .await?;
 
+    let now = Utc::now();
+
     Ok(sessions
         .into_iter()
+        .filter(|session| session.expires_at > now)
         .map(|session| SessionResponse {
             current: session.id == current_session_id,
             id: session.id.to_string(),
@@ -455,7 +467,7 @@ pub async fn revoke_session(
 ) -> ApiResult<()> {
     let user_id = user_id(&access_claims)?;
 
-    let session = repositories::session::find_by_id_and_user_id(pool, session_id, user_id)
+    let _ = repositories::session::find_by_id_and_user_id(pool, session_id, user_id)
         .await?
         .ok_or_else(|| ApiError::SessionNotFound)?;
 

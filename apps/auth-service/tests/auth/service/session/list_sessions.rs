@@ -62,8 +62,7 @@ async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
     let first = login(&pool, user_id, "alice@example.com").await;
     let second = login(&pool, user_id, "alice@example.com").await;
 
-    // Inactive rows must not appear: one expired, one revoked.
-    // make ordering explicit instead of relying on clock resolution
+    // Pin created_at explicitly so ordering does not depend on clock resolution.
     sqlx::query("UPDATE sessions SET created_at = now() - interval '1 hour' WHERE id = $1")
         .bind(first).execute(&pool).await.unwrap();
     sqlx::query("UPDATE sessions SET created_at = now() - interval '1 minute' WHERE id = $1")
@@ -81,6 +80,32 @@ async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
         Some("auth-service-tests/1.0")
     );
     assert_eq!(sessions[0].device_id.as_deref(), Some("test-device"));
+}
+
+#[sqlx::test]
+async fn list_sessions_excludes_revoked_and_expired_sessions(pool: PgPool) {
+    let user_id = seed_user(&pool, "dave@example.com", "hunter2").await;
+
+    let revoked = login(&pool, user_id, "dave@example.com").await;
+    let expired = login(&pool, user_id, "dave@example.com").await;
+    let active = login(&pool, user_id, "dave@example.com").await;
+
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1")
+        .bind(revoked)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(expired)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let sessions = session::list_sessions(&pool, claims(user_id, active))
+        .await
+        .expect("listing should succeed");
+
+    assert_eq!(ids(&sessions), [active]);
 }
 
 #[sqlx::test]

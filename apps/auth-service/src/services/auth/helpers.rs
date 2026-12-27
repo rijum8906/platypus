@@ -8,16 +8,14 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
-use common::error::api::{ApiError, ApiResult};
-use rand::Rng;
-use sha2::{Digest, Sha256};
-use sqlx::PgPool;
-use uuid::Uuid;
-use contracts::auth_service::auth::{AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse};
-use crate::{config::Config, extractor::request_context::RequestContext, repositories, utils::jwt};
 use crate::models::{Profile, User};
 use crate::utils::token::generate_token_pair;
+use crate::{config::Config, extractor::request_context::RequestContext, repositories, utils::jwt};
+use chrono::Utc;
+use common::error::api::{ApiError, ApiResult};
+use contracts::auth_service::auth::{AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse};
+use sqlx::PgPool;
+use uuid::Uuid;
 
 /// Looks up a user by email when present, otherwise by username.
 ///

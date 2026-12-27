@@ -68,8 +68,35 @@ async fn http_profile_returns_only_public_fields(pool: PgPool) {
     assert_eq!(json["name"], "alice");
     assert_eq!(json["about"], "Hello there");
     assert_eq!(json["avatar_url"], "https://example.com/avatar.png");
+    // Only the three public fields are present; internal columns stay hidden.
+    let fields: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut fields = fields;
+    fields.sort_unstable();
+    assert_eq!(fields, ["about", "avatar_url", "name"]);
     assert!(json.get("id").is_none());
     assert!(json.get("user_id").is_none());
+    assert!(json.get("display_name").is_none());
+    assert!(json.get("created_at").is_none());
+    assert!(json.get("updated_at").is_none());
+}
+
+#[sqlx::test]
+async fn http_profile_returns_null_for_unset_optional_fields(pool: PgPool) {
+    let user_id = seed_user(&pool, "new@example.com", "Hunter2!").await;
+    let profile_id: Uuid = sqlx::query_scalar("SELECT id FROM profiles WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let resp = get_profile(app(pool), &profile_id.to_string()).await;
+
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let json = body_json(resp).await;
+    assert_eq!(json["name"], "new");
+    assert_eq!(json["about"], serde_json::Value::Null);
+    assert_eq!(json["avatar_url"], serde_json::Value::Null);
 }
 
 #[sqlx::test]

@@ -254,7 +254,7 @@ pub async fn reset_password(
 ///
 /// # Errors
 ///
-/// - `422` ([`ApiError::Validation`]) when the path segment is not a UUID.
+/// - `400` ([`ApiError::Validation`]) when the path segment is not a UUID.
 /// - `404` ([`ApiError::NotFound`]) when no profile has this id.
 /// - `500` when the profile lookup fails.
 pub async fn profile(

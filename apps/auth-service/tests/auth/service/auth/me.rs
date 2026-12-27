@@ -64,6 +64,34 @@ async fn me_returns_the_user_and_profile(pool: PgPool) {
     assert_eq!(resp.profile.display_name, "alice");
     assert_eq!(resp.profile.about, None);
     assert_eq!(resp.profile.avatar_url, None);
+
+    // The profile returned belongs to the caller, not another user.
+    let profile_id: Uuid = sqlx::query_scalar("SELECT id FROM profiles WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(resp.profile.id, profile_id);
+}
+
+#[sqlx::test]
+async fn me_reports_a_user_without_a_profile_as_internal(pool: PgPool) {
+    let user_id = seed_user(&pool, "noprofile@example.com", "Hunter2!").await;
+    sqlx::query("DELETE FROM profiles WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let err = auth::me(
+        &pool,
+        test_config(),
+        claims(user_id, Uuid::new_v4()),
+    )
+    .await
+    .expect_err("a missing profile is a data inconsistency");
+
+    assert!(matches!(err, ApiError::Internal(_)));
 }
 
 #[sqlx::test]

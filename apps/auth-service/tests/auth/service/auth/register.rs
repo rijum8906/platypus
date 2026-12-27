@@ -1,9 +1,12 @@
 //! `POST /api/v1/auth/register` through the service layer.
 
+use auth_service::middlewares::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{RegisterRequest, TokenKind};
+use jsonwebtoken::{DecodingKey, Validation, decode};
+use uuid::Uuid;
 
 use sqlx::PgPool;
 
@@ -38,8 +41,8 @@ async fn register_creates_account_and_session(pool: PgPool) {
     assert_eq!(resp.access_token.kind, TokenKind::Bearer);
 
     // Account was stored with a real Argon2 hash, not the plaintext.
-    let (email, username, password_hash): (String, String, String) =
-        sqlx::query_as("SELECT email, username, password_hash FROM users")
+    let (user_id, email, username, password_hash): (Uuid, String, String, String) =
+        sqlx::query_as("SELECT id, email, username, password_hash FROM users")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -49,12 +52,33 @@ async fn register_creates_account_and_session(pool: PgPool) {
     assert!(password_hash.starts_with("$argon2id$"));
     assert!(verify_password("Hunter2!", &password_hash).unwrap());
 
+    // Profile was created in the same transaction and is linked to the user.
+    let (profile_user_id, name, display_name): (Uuid, String, String) =
+        sqlx::query_as("SELECT user_id, name, display_name FROM profiles")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(profile_user_id, user_id);
+    assert_eq!(name, "erin");
+    assert_eq!(display_name, "erin");
+
     // Registration logged the account in: one session was issued.
-    let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
+    let session_id: Uuid = sqlx::query_scalar("SELECT id FROM sessions")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(sessions, 1);
+
+    // The returned access token works and names the new user and session.
+    let cfg = test_config();
+    let data = decode::<AccessClaims>(
+        &resp.access_token.value,
+        &DecodingKey::from_secret(cfg.access_jwt_secret.as_bytes()).unwrap(),
+        &Validation::default(),
+    )
+    .unwrap();
+    assert_eq!(data.claims.sub, user_id.to_string());
+    assert_eq!(data.claims.sid, session_id.to_string());
+    assert_eq!(data.claims.kind, "access");
 }
 
 #[sqlx::test]
@@ -284,4 +308,40 @@ async fn register_rejects_empty_fields(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn register_concurrent_duplicate_email_lets_only_one_succeed(pool: PgPool) {
+    let (first, second) = tokio::join!(
+        auth::register(
+            &pool,
+            test_config(),
+            request("same@example.com", "firstuser", "Hunter2!"),
+            test_context(),
+        ),
+        auth::register(
+            &pool,
+            test_config(),
+            request("same@example.com", "seconduser", "Hunter2!"),
+            test_context(),
+        ),
+    );
+
+    let successes = [first.is_ok(), second.is_ok()]
+        .into_iter()
+        .filter(|ok| *ok)
+        .count();
+    assert_eq!(successes, 1, "exactly one registration must win");
+
+    for result in [first, second] {
+        if let Err(err) = result {
+            assert!(matches!(err, ApiError::AccountAlreadyExists));
+        }
+    }
+
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, 1);
 }

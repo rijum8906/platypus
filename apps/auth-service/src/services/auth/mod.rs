@@ -11,15 +11,15 @@
 pub mod helpers;
 
 use crate::middlewares::auth::AccessClaims;
-use crate::models::User;
+use crate::models::UserStatus;
 use crate::services::auth::helpers::{auth_response, find_user_by_email_or_username, my_profile_response, my_user_response};
 use crate::services::session::user_id;
 use crate::utils::jwt;
+use crate::utils::token::hash_token;
 use crate::{
     config::Config,
     extractor::request_context::RequestContext,
     repositories::{self},
-    services,
     services::auth::helpers::issue_token_pair,
     utils::{
         self,
@@ -27,15 +27,13 @@ use crate::{
     },
 };
 use chrono::Utc;
-use common::error::api::{ApiError, ApiResult, FieldError};
+use common::error::api::{ApiError, ApiResult};
 use contracts::auth_service::auth::{
     AuthResponse, LoginRequest, MeResponse, RefreshRequest, RefreshResponse, RegisterRequest,
-    TokenKind, TokenResponse, UserResponse,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
 use validator::Validate;
-use crate::utils::token::hash_token;
 
 /// Creates an account and issues its first token pair.
 ///
@@ -105,16 +103,18 @@ pub async fn register(
 /// # Flow
 ///
 /// 1. Normalize the email and collect empty fields into one validation error.
-/// 2. Look up the user by email; an unknown email fails the same way as a wrong
-///    password.
-/// 3. Verify the password against the stored Argon2 hash.
-/// 4. Issue the token pair (`helpers::issue_token_pair`).
+/// 2. Look up the user by email or username; an unknown account fails the same
+///    way as a wrong password.
+/// 3. Reject the account when it is soft-deleted or not active, with the same
+///    generic credentials error so it cannot be probed.
+/// 4. Verify the password against the stored Argon2 hash.
+/// 5. Issue the token pair (`helpers::issue_token_pair`).
 ///
 /// # Errors
 ///
 /// - [`ApiError::Validation`] when `email` or `password` is empty after trimming.
-/// - [`ApiError::InvalidCredentials`] when the email is unknown or the password
-///   does not match.
+/// - [`ApiError::InvalidCredentials`] when the account is unknown, deleted,
+///   not active, or the password does not match.
 /// - [`ApiError::Internal`] when the user lookup, token signing, or refresh-token
 ///   insert fails; the database error is preserved as the source.
 pub async fn login(
@@ -127,6 +127,12 @@ pub async fn login(
 
     let user = find_user_by_email_or_username(pool, req.email.as_deref(), req.username.as_deref())
         .await?;
+
+    // A deleted or suspended account must not receive tokens. Report it the
+    // same way as a wrong password so the response does not reveal the state.
+    if user.deleted_at.is_some() || !matches!(user.status, UserStatus::Active) {
+        return Err(ApiError::InvalidCredentials);
+    }
 
     if !verify_password(&req.password, &user.password_hash)? {
         return Err(ApiError::InvalidCredentials);
@@ -207,7 +213,7 @@ pub async fn refresh(
 ///   profile row.
 pub async fn me(
     pool: &PgPool,
-    config: Arc<Config>,
+    _config: Arc<Config>,
     access_claims: AccessClaims,
 ) -> ApiResult<MeResponse> {
     let user_id = user_id(&access_claims)?;

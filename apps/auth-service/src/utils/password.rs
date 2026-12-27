@@ -1,7 +1,7 @@
 //! Password hashing and verification with Argon2id.
 
 use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
+    Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
 };
 use common::error::api::ApiResult;
 
