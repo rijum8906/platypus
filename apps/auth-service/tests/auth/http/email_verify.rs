@@ -55,6 +55,7 @@ async fn verify_token(pool: &PgPool, user_id: Uuid) -> String {
     let cfg = test_config();
     let token = sign_scoped_token(
         user_id,
+        Some("email@example.com"),
         TokenScope::EmailVerification,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,

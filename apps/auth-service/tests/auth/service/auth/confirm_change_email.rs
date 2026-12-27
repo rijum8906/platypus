@@ -3,7 +3,7 @@
 use auth_service::models::TokenScope;
 use auth_service::repositories;
 use auth_service::services::auth;
-use auth_service::utils::jwt::{sign_email_change_token, sign_scoped_token};
+use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use chrono::{Duration, Utc};
 use common::error::api::ApiError;
@@ -24,9 +24,10 @@ async fn store_email_change_token(
     row_scope: TokenScope,
 ) -> String {
     let cfg = test_config();
-    let token = sign_email_change_token(
+    let token = sign_scoped_token(
         sign_sub,
-        new_email,
+        new_email.into(),
+        TokenScope::ChangeEmail,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
     )
@@ -47,14 +48,7 @@ async fn store_email_change_token(
 
 /// Signs a valid change-email token for `user_id` and stores its digest.
 async fn change_email_token(pool: &PgPool, user_id: Uuid, new_email: &str) -> String {
-    store_email_change_token(
-        pool,
-        user_id,
-        user_id,
-        new_email,
-        TokenScope::ChangeEmail,
-    )
-    .await
+    store_email_change_token(pool, user_id, user_id, new_email, TokenScope::ChangeEmail).await
 }
 
 /// Runs `confirm_change_email` with the test configuration.
@@ -115,7 +109,9 @@ async fn confirm_change_email_updates_email_verifies_and_revokes_sessions(pool: 
 
     let token = change_email_token(&pool, user_id, "newalice@example.com").await;
 
-    confirm(&pool, &token).await.expect("confirm should succeed");
+    confirm(&pool, &token)
+        .await
+        .expect("confirm should succeed");
 
     let (email, verified) = email_state(&pool, user_id).await;
     assert_eq!(email, "newalice@example.com");
@@ -137,7 +133,9 @@ async fn confirm_change_email_rejects_a_reused_token(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let token = change_email_token(&pool, user_id, "newbob@example.com").await;
 
-    confirm(&pool, &token).await.expect("first confirm should succeed");
+    confirm(&pool, &token)
+        .await
+        .expect("first confirm should succeed");
 
     let err = confirm(&pool, &token)
         .await
@@ -198,6 +196,7 @@ async fn confirm_change_email_rejects_a_jwt_scope_that_differs_from_the_row(pool
     // The JWT claim says password reset, but the stored row says change_email.
     let token = sign_scoped_token(
         user_id,
+        None,
         TokenScope::PasswordReset,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -229,6 +228,7 @@ async fn confirm_change_email_rejects_a_token_without_a_new_email_claim(pool: Pg
     // Correct scope on both JWT and row, but no target email in the claims.
     let token = sign_scoped_token(
         user_id,
+        None,
         TokenScope::ChangeEmail,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -304,9 +304,10 @@ async fn confirm_change_email_rejects_an_unknown_token(pool: PgPool) {
     let cfg = test_config();
 
     // Correctly signed token with no stored row.
-    let token = sign_email_change_token(
+    let token = sign_scoped_token(
         user_id,
-        "newgrace@example.com",
+        "newgrace@example.com".into(),
+        TokenScope::ChangeEmail,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
     )
@@ -413,11 +414,7 @@ async fn confirm_change_email_concurrent_same_token_lets_only_one_succeed(pool: 
                 token: token.clone(),
             },
         ),
-        auth::confirm_change_email(
-            &pool,
-            cfg,
-            ChangeEmailConfirmRequest { token },
-        ),
+        auth::confirm_change_email(&pool, cfg, ChangeEmailConfirmRequest { token },),
     );
 
     let successes = [first.is_ok(), second.is_ok()]

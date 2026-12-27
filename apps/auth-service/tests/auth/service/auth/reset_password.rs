@@ -19,6 +19,7 @@ async fn reset_token(pool: &PgPool, user_id: Uuid, scope: TokenScope) -> String 
     let cfg = test_config();
     let token = sign_scoped_token(
         user_id,
+        None,
         scope.clone(),
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -185,6 +186,7 @@ async fn reset_password_rejects_a_token_for_another_user(pool: PgPool) {
     let cfg = test_config();
     let token = sign_scoped_token(
         alice,
+        None,
         TokenScope::PasswordReset,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -272,6 +274,7 @@ async fn reset_password_rejects_an_unknown_token(pool: PgPool) {
     // A correctly signed token that has no stored row for this user.
     let token = sign_scoped_token(
         user_id,
+        None,
         TokenScope::PasswordReset,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -439,6 +442,7 @@ async fn reset_password_rejects_a_jwt_scope_that_differs_from_the_row(pool: PgPo
     // password reset.
     let token = sign_scoped_token(
         user_id,
+        None,
         TokenScope::EmailVerification,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,

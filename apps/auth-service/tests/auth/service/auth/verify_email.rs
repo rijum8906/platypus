@@ -26,6 +26,7 @@ async fn store_token(
     let cfg = test_config();
     let token = sign_scoped_token(
         sign_sub,
+        None,
         sign_scope,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
@@ -234,6 +235,7 @@ async fn verify_email_rejects_an_unknown_token(pool: PgPool) {
     // Correctly signed token with no stored row.
     let token = sign_scoped_token(
         user_id,
+        None,
         TokenScope::EmailVerification,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,

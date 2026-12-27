@@ -7,13 +7,13 @@
 use std::cmp::PartialEq;
 use std::fmt::Display;
 
-use chrono::Duration;
-use jsonwebtoken::{decode, encode, Algorithm, EncodingKey, Header, DecodingKey, Validation};
-use serde::{Deserialize, Serialize};
-use sqlx::types::{Uuid, chrono::Utc};
-use common::error::api::{ApiError, ApiResult};
 use crate::middlewares::auth::AccessClaims;
 use crate::models::TokenScope;
+use chrono::Duration;
+use common::error::api::{ApiError, ApiResult};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use serde::{Deserialize, Serialize};
+use sqlx::types::{Uuid, chrono::Utc};
 
 /// Families of token the service may issue.
 ///
@@ -89,9 +89,9 @@ pub struct ScopedClaims {
     /// Token family marker, always `"scoped"`.
     pub kind: TokenKind,
     /// New email address for a `change_email` token. Present only for that
-    /// scope, and signed so the confirm step can trust it.
+    /// scope, and signed so the confirmation step can trust it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_email: Option<String>,
+    pub sub_email: Option<String>,
 }
 
 /// Signs a scoped token for `user_id` and `token_scope` that expires after
@@ -106,6 +106,7 @@ pub struct ScopedClaims {
 /// HMAC key or serialization of the claims fails.
 pub fn sign_scoped_token(
     user_id: Uuid,
+    email: Option<&str>,
     token_scope: TokenScope,
     secret: &str,
     ttl_secs: i64,
@@ -113,44 +114,11 @@ pub fn sign_scoped_token(
     let now = Utc::now();
     let claims = ScopedClaims {
         sub: user_id.to_string(),
+        sub_email: email.map(|x| x.to_string()),
         scope: token_scope,
         iat: now.timestamp(),
         exp: (now + Duration::seconds(ttl_secs)).timestamp(),
         kind: TokenKind::Scoped,
-        new_email: None,
-    };
-
-    encode(
-        &Header::new(Algorithm::HS256),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes())?,
-    )
-}
-
-/// Signs a `change_email` scoped token that carries the target address.
-///
-/// The new email is stored in the signed claims, so the confirm step can
-/// trust it without a database column. Callers should also store the token
-/// digest so it can be used only once.
-///
-/// # Errors
-///
-/// Returns a [`jsonwebtoken::errors::Error`] when the secret is unusable as an
-/// HMAC key or serialization of the claims fails.
-pub fn sign_email_change_token(
-    user_id: Uuid,
-    new_email: &str,
-    secret: &str,
-    ttl_secs: i64,
-) -> Result<String, jsonwebtoken::errors::Error> {
-    let now = Utc::now();
-    let claims = ScopedClaims {
-        sub: user_id.to_string(),
-        scope: TokenScope::ChangeEmail,
-        iat: now.timestamp(),
-        exp: (now + Duration::seconds(ttl_secs)).timestamp(),
-        kind: TokenKind::Scoped,
-        new_email: Some(new_email.to_string()),
     };
 
     encode(
@@ -171,24 +139,21 @@ pub fn sign_email_change_token(
 /// - [`ApiError::TokenExpired`] when the `exp` claim is in the past.
 /// - [`ApiError::InvalidAuth`] when the signature is wrong, the token is
 ///   malformed, or the algorithm is not the expected one.
-pub fn verify_scoped_token(
-    token: impl AsRef<[u8]>,
-    secret: &str,
-) -> ApiResult<ScopedClaims> {
+pub fn verify_scoped_token(token: impl AsRef<[u8]>, secret: &str) -> ApiResult<ScopedClaims> {
     let data = decode::<ScopedClaims>(
         token,
         &DecodingKey::from_secret(secret.as_bytes()).unwrap(),
         &Validation::default(),
     )
-        .map_err(|e| match e.kind() {
-            jsonwebtoken::errors::ErrorKind::ExpiredSignature => ApiError::TokenExpired,
-            _ => ApiError::InvalidAuth,
-        })?;
+    .map_err(|e| match e.kind() {
+        jsonwebtoken::errors::ErrorKind::ExpiredSignature => ApiError::TokenExpired,
+        _ => ApiError::InvalidAuth,
+    })?;
 
     if data.claims.kind != TokenKind::Scoped {
         return Err(ApiError::InvalidAuth);
     }
-    
+
     Ok(data.claims)
 }
 
@@ -228,18 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn email_change_token_roundtrip() {
-        let uid = Uuid::new_v4();
-        let token = sign_email_change_token(uid, "new@example.com", "test-secret", 600).unwrap();
-
-        let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
-
-        assert_eq!(claims.sub, uid.to_string());
-        assert_eq!(claims.scope, TokenScope::ChangeEmail);
-        assert_eq!(claims.new_email.as_deref(), Some("new@example.com"));
-    }
-
-    #[test]
     fn ttl_reflected_in_exp() {
         let uid = Uuid::new_v4();
         let token = sign_token(uid, Uuid::new_v4(), "s", 60).unwrap();
@@ -252,5 +205,21 @@ mod tests {
         // exp - iat should be ≈ 60 (allow ±2s for clock)
         let ttl = data.claims.exp - data.claims.iat;
         assert!((58..=62).contains(&ttl), "ttl = {ttl}");
+    }
+
+    #[test]
+    fn scoped_token_carries_email_when_given() {
+        let uid = Uuid::new_v4();
+        let token = sign_scoped_token(uid, Some("new@example.com"), TokenScope::ChangeEmail, "test-secret", 600).unwrap();
+        let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
+        assert_eq!(claims.sub_email.as_deref(), Some("new@example.com"));
+    }
+
+    #[test]
+    fn scoped_token_omits_email_when_none() {
+        let uid = Uuid::new_v4();
+        let token = sign_scoped_token(uid, None, TokenScope::PasswordReset, "test-secret", 600).unwrap();
+        let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
+        assert_eq!(claims.sub_email, None);
     }
 }

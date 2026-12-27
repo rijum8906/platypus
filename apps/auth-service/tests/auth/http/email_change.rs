@@ -5,7 +5,7 @@ use auth_service::models::TokenScope;
 use auth_service::repositories;
 use auth_service::routes::router;
 use auth_service::state::AppState;
-use auth_service::utils::jwt::sign_email_change_token;
+use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use axum::{
     Router,
@@ -69,9 +69,10 @@ async fn login_status(app: Router, email: &str, password: &str) -> StatusCode {
 /// Signs a change-email token for `user_id` and stores its digest.
 async fn change_email_token(pool: &PgPool, user_id: Uuid, new_email: &str) -> String {
     let cfg = test_config();
-    let token = sign_email_change_token(
+    let token = sign_scoped_token(
         user_id,
-        new_email,
+        Some(new_email),
+        TokenScope::ChangeEmail,
         &cfg.scoped_jwt_secret,
         cfg.scoped_token_ttl as i64,
     )
@@ -224,12 +225,13 @@ async fn http_confirm_change_email_returns_204_and_changes_the_email(pool: PgPoo
     let resp = confirm_change_email(app(pool.clone()), json!({"token": token})).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    let (email, verified): (String, bool) =
-        sqlx::query_as("SELECT email::text, email_verified_at IS NOT NULL FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (email, verified): (String, bool) = sqlx::query_as(
+        "SELECT email::text, email_verified_at IS NOT NULL FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(email, "newcarol@example.com");
     assert!(verified);
 

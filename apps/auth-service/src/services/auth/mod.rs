@@ -13,11 +13,11 @@ pub mod helpers;
 
 use crate::middlewares::auth::AccessClaims;
 use crate::models::{TokenScope, UserStatus};
-use crate::services::auth::helpers::{auth_response, find_user_by_email_or_username, my_profile_response, my_user_response};
-use crate::services::session::{session_id, user_id};
-use crate::utils::jwt::{
-    self, sign_email_change_token, sign_scoped_token, verify_scoped_token,
+use crate::services::auth::helpers::{
+    auth_response, find_user_by_email_or_username, my_profile_response, my_user_response,
 };
+use crate::services::session::{session_id, user_id};
+use crate::utils::jwt::{self, sign_scoped_token, verify_scoped_token};
 use crate::utils::token::hash_token;
 use crate::{
     config::Config,
@@ -33,9 +33,8 @@ use chrono::{Duration, Utc};
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
     AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, DeleteAccountRequest,
-    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
-    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse,
-    RegisterRequest,
+    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse, PasswordChangeRequest,
+    PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -79,8 +78,8 @@ pub async fn register(
     let password_hash = hash_password(&req.password)
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to hash password: {e}")))?;
 
-    let user = repositories::user::insert(&mut *tx, &req.email, &req.username, &password_hash)
-        .await?;
+    let user =
+        repositories::user::insert(&mut *tx, &req.email, &req.username, &password_hash).await?;
 
     repositories::profile::insert(&mut *tx, user.id, &req.name, &req.name, None, None).await?;
 
@@ -132,8 +131,8 @@ pub async fn login(
 ) -> ApiResult<AuthResponse> {
     req.validate()?;
 
-    let user = find_user_by_email_or_username(pool, req.email.as_deref(), req.username.as_deref())
-        .await?;
+    let user =
+        find_user_by_email_or_username(pool, req.email.as_deref(), req.username.as_deref()).await?;
 
     // A deleted or suspended account must not receive tokens. Report it the
     // same way as a wrong password so the response does not reveal the state.
@@ -224,7 +223,7 @@ pub async fn me(
     access_claims: AccessClaims,
 ) -> ApiResult<MeResponse> {
     let user_id = user_id(&access_claims)?;
-    
+
     let user = repositories::user::find_by_id(pool, user_id)
         .await?
         .ok_or(ApiError::TokenInvalid)?;
@@ -325,6 +324,7 @@ pub async fn forgot_password(
 
     let token = sign_scoped_token(
         user.id,
+        None,
         TokenScope::PasswordReset,
         &config.scoped_jwt_secret,
         config.scoped_token_ttl as i64,
@@ -401,8 +401,8 @@ pub async fn change_password(
     let pass_hash = hash_password(&password_change_request.new_password)
         .map_err(|e| ApiError::Internal(e.into()))?;
 
-    let rows = repositories::user::update_password_hash_by_id(&mut *tx, user_id, &pass_hash)
-        .await?;
+    let rows =
+        repositories::user::update_password_hash_by_id(&mut *tx, user_id, &pass_hash).await?;
 
     // 0 rows means the user row disappeared between the read above and this
     // update (concurrent delete). The transaction will roll back, so the
@@ -506,8 +506,8 @@ pub async fn reset_password(
         return Err(ApiError::InvalidAuth);
     }
 
-    let rows = repositories::user::update_password_hash_by_id(&mut *tx, token.user_id, &pass_hash)
-        .await?;
+    let rows =
+        repositories::user::update_password_hash_by_id(&mut *tx, token.user_id, &pass_hash).await?;
 
     if rows == 0 {
         // The token's user_id has no matching users row — impossible for a
@@ -584,9 +584,10 @@ pub async fn change_email(
         }
     }
 
-    let token = sign_email_change_token(
+    let token = sign_scoped_token(
         user.id,
-        &new_email,
+        Some(&new_email),
+        TokenScope::ChangeEmail,
         &config.scoped_jwt_secret,
         config.scoped_token_ttl as i64,
     )
@@ -663,7 +664,7 @@ pub async fn confirm_change_email(
 
     // The target address is carried in the signed claims.
     let new_email = scoped_claims
-        .new_email
+        .sub_email
         .ok_or_else(|| ApiError::InvalidAuth)?
         .trim()
         .to_lowercase();
@@ -736,6 +737,7 @@ pub async fn request_email_verification(
 
     let token = sign_scoped_token(
         user.id,
+        Some(&user.email),
         TokenScope::EmailVerification,
         &config.scoped_jwt_secret,
         config.scoped_token_ttl as i64,
@@ -768,7 +770,7 @@ pub async fn request_email_verification(
 ///
 /// - [`ApiError::Validation`] when the request body is malformed.
 /// - [`ApiError::TokenExpired`] or [`ApiError::InvalidAuth`] when the token
-///   fails verification.
+///   fails' verification.
 /// - [`ApiError::TokenInvalid`] when the token's `sub` is not a UUID.
 /// - [`ApiError::InvalidAuth`] when the token is unknown, has the wrong scope,
 ///   belongs to another user, or was already used.
