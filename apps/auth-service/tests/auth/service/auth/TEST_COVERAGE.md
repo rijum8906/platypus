@@ -2,7 +2,7 @@
 
 Source: `apps/auth-service/src/services/auth/mod.rs`
 
-Functions covered: `register`, `login`, `refresh`, `me`, `change_password`, `forgot_password`, `reset_password`, `change_email`, `confirm_change_email`, `request_email_verification`, `verify_email`.
+Functions covered: `register`, `login`, `refresh`, `me`, `delete_me`, `change_password`, `forgot_password`, `reset_password`, `change_email`, `confirm_change_email`, `request_email_verification`, `verify_email`.
 
 ## `services::auth::register` — `POST /api/v1/auth/register`
 
@@ -53,6 +53,19 @@ File: `me.rs`
 - `me_reports_a_user_without_a_profile_as_internal` : A user row with no profile row returns `Internal`.
 - `me_rejects_an_unknown_user` : Unknown user id returns `TokenInvalid`.
 - `me_rejects_a_malformed_subject` : Non-UUID `sub` claim returns `InvalidAuth`.
+
+## `services::auth::delete_me` — `DELETE /api/v1/auth/me`
+
+File: `delete_me.rs`
+
+- `delete_me_soft_deletes_revokes_sessions_and_deletes_tokens` : Sets `deleted_at` and `status = 'deleted'`, keeps the user row, revokes all sessions, deletes pending tokens, and blocks later login with `InvalidCredentials`.
+- `delete_me_rejects_a_wrong_password` : Wrong password returns `InvalidAuth`; the account stays active, sessions stay active, and tokens stay stored.
+- `delete_me_rejects_a_malformed_subject` : Non-UUID `sub` returns `InvalidAuth`.
+- `delete_me_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+- `delete_me_rejects_an_empty_password` : Empty password fails validation with field `password`.
+- `delete_me_rejects_an_already_deleted_user` : A user already marked deleted returns `InvalidAuth`.
+- `delete_me_rolls_back_when_token_delete_fails` : A trigger makes token deletion fail; returns `Internal`, the soft delete rolls back, sessions stay active, and tokens stay stored.
+- `delete_me_returns_internal_when_soft_delete_affects_no_rows` : A trigger skips the soft-delete update so it affects 0 rows; returns `Internal` and sessions and tokens stay unchanged.
 
 ## `services::auth::change_password` — `POST /api/v1/auth/password/change`
 

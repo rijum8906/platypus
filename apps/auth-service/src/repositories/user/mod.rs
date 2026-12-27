@@ -170,7 +170,10 @@ where
     Ok(res.rows_affected())
 }
 
-/// Clears `deleted_at` on a user row and returns the number of rows changed.
+/// Soft-deletes a user by setting `deleted_at = now()` and
+/// `status = 'deleted'`, and returns the number of rows changed.
+///
+/// The row stays in the database so its email and username remain reserved.
 ///
 /// # Errors
 ///
@@ -180,10 +183,12 @@ pub async fn soft_delete<'e, E>(executor: E, id: Uuid) -> ApiResult<u64>
 where
     E: PgExecutor<'e>,
 {
-    let res = sqlx::query("UPDATE users SET deleted_at = NULL WHERE id = $1")
-        .bind(id)
-        .execute(executor)
-        .await?;
+    let res = sqlx::query(
+        "UPDATE users SET deleted_at = now(), status = 'deleted' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(executor)
+    .await?;
 
     Ok(res.rows_affected())
 }

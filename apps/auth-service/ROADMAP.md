@@ -24,6 +24,7 @@ Status key:
 | `POST` | `/api/v1/auth/logout` | Bearer | Done | Revokes the session in the token `sid`. Idempotent. Access tokens stay valid until `exp`. |
 | `POST` | `/api/v1/auth/logout-all` | Bearer | Done | Revokes every session of the caller, including the current one. |
 | `GET` | `/api/v1/auth/me` | Bearer | Done | Returns the caller's account and profile. |
+| `DELETE` | `/api/v1/auth/me` | Bearer | Done | Requires the current password. Soft-deletes the account, revokes all sessions, and deletes pending tokens. |
 | `GET` | `/api/v1/auth/profile/{profile_id}` | None | Done | Returns only public fields: `name`, `about`, `avatar_url`. |
 | `GET` | `/api/v1/auth/sessions` | Bearer | Done | Lists active sessions, newest first. |
 | `DELETE` | `/api/v1/auth/sessions/{session_id}` | Bearer | Done | Revokes one session owned by the caller. |
@@ -48,8 +49,6 @@ Status key:
 - `sessions.last_seen_at` exists but is never updated after login or refresh.
 - `REFRESH_JWT_SECRET` is loaded but unused. Refresh tokens are opaque random
   strings, so remove this setting or document why it is reserved.
-- `repositories::user::soft_delete` still sets `deleted_at = NULL`. Fix it
-  before adding account deletion.
 - Test coverage for the routes above is recorded in
   `tests/auth/service/{auth,session,profile}/TEST_COVERAGE.md`.
 
@@ -95,15 +94,17 @@ Done repository functions:
   and `delete_all_by_user_id`.
 - `repositories::session::revoke_all_active_by_user_id` and
   `revoke_other_sessions`.
-- `repositories::user::update_password_hash_by_id` and `mark_email_verified`.
+- `repositories::user::update_password_hash_by_id`, `mark_email_verified`, and
+  `update_email_and_mark_verified`.
+- `repositories::user::soft_delete` sets `deleted_at = now()` and
+  `status = 'deleted'`.
 
 Remaining repository functions:
 
 - `repositories::session::rotate_refresh_token`: update
   `refresh_token_hash`, `expires_at`, `last_seen_at`, and `updated_at` for one
   active session.
-- `repositories::user::update_status` and fix `soft_delete`: it currently sets
-  `deleted_at = NULL`. It must set `deleted_at = now()` and `status = 'deleted'`.
+- `repositories::user::update_status`.
 - `repositories::profile::update`: update the caller's profile fields.
 - `repositories::token::delete_expired`.
 
@@ -147,7 +148,7 @@ account deletion.
 
 | Method | Path | Auth | Purpose | Status |
 |--------|------|------|---------|--------|
-| `DELETE` | `/api/v1/auth/me` | Bearer | Soft-delete the account, set `status = 'deleted'`, and revoke all sessions. | Missing |
+| `DELETE` | `/api/v1/auth/me` | Bearer | Verify the password, soft-delete the account, set `status = 'deleted'`, revoke all sessions, and delete pending tokens. | Done |
 | `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, create an email change token, and send it to the new address. | Partial |
 | `POST` | `/api/v1/auth/email/change/confirm` | None | Consume the token, update the email, and mark it verified. | Done |
 | `POST` | `/api/v1/auth/mfa/totp/setup` | Bearer | Start TOTP setup and return the secret and otpauth URI. | Missing |
@@ -162,6 +163,10 @@ account deletion.
   `repositories::user::update_email_and_mark_verified`, the `change_email`
   token scope, contracts, handlers, routes, and tests. The confirm step revokes
   all sessions in the same transaction.
+- Done: `services::auth::delete_me` for `DELETE /api/v1/auth/me`,
+  `repositories::user::soft_delete`, contracts, handler, route, and tests. It
+  checks the current password, revokes all sessions, and deletes pending tokens
+  in one transaction.
 - Missing: send the confirmation link to the new address, and send a notice to
   the old address after the change.
 - Add a migration for MFA settings (TOTP secret, enabled flag, recovery code
@@ -169,9 +174,8 @@ account deletion.
 - Login response needs a mode: when MFA is enabled, return a short-lived MFA
   challenge token instead of access and refresh tokens. Do not issue full
   tokens until `mfa/verify` succeeds.
-- Add services, repositories, contracts, and tests for every endpoint above.
-- Make `DELETE /api/v1/auth/me` require the current password. It should also
-  cancel pending tokens for that user.
+- Add services, repositories, contracts, and tests for every MFA endpoint
+  above.
 
 ## 4. Phase 3: OAuth and social login
 

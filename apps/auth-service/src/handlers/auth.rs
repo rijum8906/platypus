@@ -15,9 +15,10 @@ use axum::{
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
-    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, EmailVerifyRequest,
-    ForgotPasswordRequest, LoginRequest, MeResponse, PasswordChangeRequest,
-    PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest, SessionResponse,
+    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, DeleteAccountRequest,
+    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
+    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse,
+    RegisterRequest, SessionResponse,
 };
 use contracts::auth_service::profile::ProfileResponse;
 use contracts::auth_service::session::LogoutAllResponse;
@@ -124,6 +125,29 @@ pub async fn me(
 ) -> ApiResult<Json<MeResponse>> {
     let resp = services::auth::me(&state.db, state.config, access_claims).await?;
     Ok(Json(resp))
+}
+
+/// `DELETE /api/v1/auth/me`
+///
+/// Soft-deletes the authenticated caller's account after checking the current
+/// password. All sessions are revoked and pending tokens are deleted. Replies
+/// `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the body is malformed or the
+///   password is empty.
+/// - `401` when the bearer token is missing, invalid, or expired, or the
+///   password is wrong.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the transaction or a write fails.
+pub async fn delete_me(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<DeleteAccountRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::delete_me(&state.db, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /api/v1/auth/sessions`

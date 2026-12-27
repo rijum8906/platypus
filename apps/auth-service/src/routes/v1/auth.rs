@@ -12,7 +12,10 @@ pub fn api_v1_auth(state: AppState) -> Router<AppState> {
     let private = Router::new()
         .route("/logout", post(handlers::auth::logout))
         .route("/logout-all", post(handlers::auth::logout_all))
-        .route("/me", get(handlers::auth::me))
+        .route(
+            "/me",
+            get(handlers::auth::me).delete(handlers::auth::delete_me),
+        )
         .route("/sessions", get(handlers::auth::sessions))
         .route(
             "/sessions/{session_id}",

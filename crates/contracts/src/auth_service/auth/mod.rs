@@ -276,6 +276,22 @@ pub struct ChangeEmailConfirmRequest {
     pub token: String,
 }
 
+/// Body for `DELETE /api/v1/auth/me`.
+#[derive(Deserialize, Validate)]
+pub struct DeleteAccountRequest {
+    /// Current password, required to delete the account.
+    #[validate(length(min = 1, max = 128))]
+    pub password: String,
+}
+
+impl std::fmt::Debug for DeleteAccountRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeleteAccountRequest")
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
 
 #[cfg(test)]
 mod test {

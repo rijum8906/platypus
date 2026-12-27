@@ -32,9 +32,10 @@ use crate::{
 use chrono::{Duration, Utc};
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
-    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, EmailVerifyRequest,
-    ForgotPasswordRequest, LoginRequest, MeResponse, PasswordChangeRequest,
-    PasswordResetRequest, RefreshRequest, RefreshResponse, RegisterRequest,
+    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, DeleteAccountRequest,
+    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
+    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse,
+    RegisterRequest,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -239,6 +240,61 @@ pub async fn me(
         profile: my_profile_response(profile),
         user: my_user_response(user),
     })
+}
+
+/// Soft-deletes the authenticated caller's account.
+///
+/// The caller must confirm their current password. In one transaction this
+/// sets `deleted_at` and `status = 'deleted'`, revokes all active sessions, and
+/// deletes every pending scoped token for the account.
+///
+/// # Errors
+///
+/// - [`ApiError::Validation`] when the request body is malformed.
+/// - [`ApiError::InvalidAuth`] when the token's `sub` is not a UUID, the user
+///   is already deleted or not active, or the password does not match.
+/// - [`ApiError::TokenInvalid`] when no user has this id.
+/// - [`ApiError::Internal`] when the transaction, soft delete, session revoke,
+///   or token delete fails, or when the soft delete affects no rows.
+pub async fn delete_me(
+    pool: &PgPool,
+    access_claims: AccessClaims,
+    delete_account_request: DeleteAccountRequest,
+) -> ApiResult<()> {
+    delete_account_request.validate()?;
+
+    let user_id = user_id(&access_claims)?;
+
+    let mut tx = pool.begin().await?;
+
+    let user = repositories::user::find_by_id(&mut *tx, user_id)
+        .await?
+        .ok_or(ApiError::TokenInvalid)?;
+
+    if user.deleted_at.is_some() || !matches!(user.status, UserStatus::Active) {
+        return Err(ApiError::InvalidAuth);
+    }
+
+    if !verify_password(&delete_account_request.password, &user.password_hash)? {
+        return Err(ApiError::InvalidAuth);
+    }
+
+    let rows = repositories::user::soft_delete(&mut *tx, user_id).await?;
+
+    if rows == 0 {
+        return Err(ApiError::Internal(anyhow::anyhow!(
+            "account delete affected 0 rows — user deleted concurrently?"
+        )));
+    }
+
+    // Every device must sign in again, and no pending reset or verification
+    // token may remain usable after the account is deleted.
+    repositories::session::revoke_all_active_by_user_id(&mut *tx, user_id).await?;
+    repositories::token::delete_all_by_user_id(&mut *tx, &user_id).await?;
+
+    tx.commit().await?;
+
+    Ok(())
 }
 
 /// Starts the password reset flow for an existing user.

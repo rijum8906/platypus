@@ -3,6 +3,7 @@
 mod change_email;
 mod change_password;
 mod confirm_change_email;
+mod delete_me;
 mod forgot_password;
 mod login;
 mod me;

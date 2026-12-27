@@ -1,6 +1,7 @@
 //! Requests driven through the real router: routing, JSON handling, and error
 //! rendering.
 
+mod delete_me;
 mod email_change;
 mod email_verify;
 mod login;
