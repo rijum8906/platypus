@@ -1,6 +1,13 @@
-//! Queries against `profiles` table
+//! Queries against the `profiles` table.
+//!
+//! Each user has exactly one profile, created in the same transaction as the
+//! account. Functions return [`ApiResult`] with database errors already mapped.
+//!
+//! Does NOT belong here: deciding what a missing profile means for a caller
+//! (services map `Ok(None)` to 404 or 500) and profile response shaping.
 
-use sqlx::PgPool;
+use common::error::api::{ApiError, ApiResult};
+use sqlx::PgExecutor;
 use uuid::Uuid;
 
 use crate::models::Profile;
@@ -12,16 +19,22 @@ use crate::models::Profile;
 ///
 /// # Errors
 ///
-/// - Propagates any [`sqlx::Error`] from the insert
-///   (FK violation when `user_id` does not exist, unique violation on `user_id`).
-pub async fn insert(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+/// - [`ApiError::Conflict`] when a profile already exists for `user_id`.
+/// - [`ApiError::NotFound`] when `user_id` does not exist (foreign-key
+///   violation).
+/// - [`ApiError::Internal`] for any other database failure.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert<'e, E>(
+    executor: E,
     user_id: Uuid,
     name: &str,
     display_name: &str,
     about: Option<&str>,
     avatar_url: Option<&str>,
-) -> sqlx::Result<Profile> {
+) -> ApiResult<Profile>
+where
+    E: PgExecutor<'e>,
+{
     sqlx::query_as::<_, Profile>(
         "INSERT INTO profiles (user_id, name, display_name, about, avatar_url)
             VALUES
@@ -32,51 +45,62 @@ pub async fn insert(
     .bind(display_name)
     .bind(about)
     .bind(avatar_url)
-    .fetch_one(&mut **tx)
+    .fetch_one(executor)
     .await
+    .map_err(|e| super::map_insert_error(e, ApiError::conflict("profile already exists")))
 }
 
 /// Fetches a profile by primary key.
 ///
 /// # Errors
 ///
-/// - Propagates any [`sqlx::Error`] from the query.
+/// - [`ApiError::Internal`] when the query fails.
 /// - A missing row is `Ok(None)`, not an error — callers map that to 404.
-pub async fn find_by_id(pool: &PgPool, profile_id: Uuid) -> sqlx::Result<Option<Profile>> {
-    sqlx::query_as::<_, Profile>(
-        "SELECT * FROM profiles WHERE id = $1",
+pub async fn find_by_id<'e, E>(executor: E, profile_id: Uuid) -> ApiResult<Option<Profile>>
+where
+    E: PgExecutor<'e>,
+{
+    Ok(
+        sqlx::query_as::<_, Profile>("SELECT * FROM profiles WHERE id = $1")
+            .bind(profile_id)
+            .fetch_optional(executor)
+            .await?,
     )
-    .bind(profile_id)
-    .fetch_optional(pool)
-    .await
 }
 
 /// Fetches a profile by its owning user.
 ///
 /// # Errors
 ///
-/// - Propagates any [`sqlx::Error`] from the query.
-/// - A user without a profile (should not happen for registered users, but possible during migrations) is `Ok(None)`.
-pub async fn find_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Option<Profile>> {
-    sqlx::query_as::<_, Profile>(
-        "SELECT * FROM profiles WHERE user_id = $1",
+/// - [`ApiError::Internal`] when the query fails.
+/// - A user without a profile (should not happen for registered users, but
+///   possible during migrations) is `Ok(None)`.
+pub async fn find_by_user_id<'e, E>(executor: E, user_id: Uuid) -> ApiResult<Option<Profile>>
+where
+    E: PgExecutor<'e>,
+{
+    Ok(
+        sqlx::query_as::<_, Profile>("SELECT * FROM profiles WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(executor)
+            .await?,
     )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
 }
 
 /// Permanently removes a profile row and returns the number of rows deleted.
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the delete. An unknown id returns
+/// [`ApiError::Internal`] when the delete fails. An unknown id returns
 /// `Ok(0)`.
-pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+pub async fn delete_by_id<'e, E>(executor: E, id: Uuid) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
     let res = sqlx::query("DELETE FROM profiles WHERE id = $1")
-    .bind(id)
-    .execute(pool)
-    .await?;
-    
+        .bind(id)
+        .execute(executor)
+        .await?;
+
     Ok(res.rows_affected())
 }

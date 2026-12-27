@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::LoginResponse;
+use contracts::auth_service::auth::{AuthResponse, TokenKind};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -21,13 +21,17 @@ fn app(pool: sqlx::PgPool) -> Router {
     router(state)
 }
 
+// ============================================================
+// handlers::auth::register — POST /api/v1/auth/register
+// ============================================================
+
 #[sqlx::test]
 async fn http_register_returns_201_and_tokens(pool: PgPool) {
     let body = json!({
         "name": "Frank",
         "email": "frank@example.com",
         "username": "frank",
-        "password": "hunter2",
+        "password": "Hunter2!",
     })
     .to_string();
     let resp = app(pool.clone())
@@ -46,16 +50,46 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
     assert_eq!(resp.status(), StatusCode::CREATED);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(parsed.token_type, "Bearer");
-    assert!(!parsed.access_token.is_empty());
-    assert!(!parsed.refresh_token.is_empty());
+    let parsed: AuthResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed.access_token.kind, TokenKind::Bearer);
+    assert!(!parsed.access_token.value.is_empty());
+    assert!(!parsed.refresh_token.value.is_empty());
 
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(sessions, 1);
+}
+
+#[sqlx::test]
+async fn http_register_rejects_weak_password(pool: PgPool) {
+    let body = json!({
+        "name": "Weak",
+        "email": "weak@example.com",
+        "username": "weakuser",
+        "password": "password1",
+    })
+    .to_string();
+    let resp = app(pool)
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
+    let fields = json["error"]["details"].as_array().unwrap();
+    assert!(fields.iter().any(|f| f["field"] == "password"));
 }
 
 #[sqlx::test]
@@ -66,7 +100,7 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
         "name": "Grace",
         "email": "grace@example.com",
         "username": "grace2",
-        "password": "hunter2",
+        "password": "Hunter2!",
     })
     .to_string();
     let resp = app(pool)
@@ -85,12 +119,12 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(json["error"]["code"], "account_exists");
+    assert_eq!(json["error"]["code"], "ACCOUNT_ALREADY_EXISTS");
     assert!(json["error"]["message"].is_string());
 }
 
 #[sqlx::test]
-async fn http_register_returns_422_json_shape_on_empty_fields(pool: PgPool) {
+async fn http_register_returns_400_json_shape_on_empty_fields(pool: PgPool) {
     let body = json!({"name": "", "email": "", "username": "", "password": ""}).to_string();
     let resp = app(pool)
         .oneshot(
@@ -104,12 +138,12 @@ async fn http_register_returns_422_json_shape_on_empty_fields(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(json["error"]["code"], "validation_failed");
-    let fields = json["error"]["fields"].as_array().unwrap();
+    assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
+    let fields = json["error"]["details"].as_array().unwrap();
     let field_names: Vec<&str> = fields
         .iter()
         .map(|f| f["field"].as_str().unwrap())

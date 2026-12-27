@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::LoginResponse;
+use contracts::auth_service::auth::{AuthResponse, TokenKind};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -20,6 +20,10 @@ fn app(pool: sqlx::PgPool) -> Router {
     let state = AppState::new(pool, test_config());
     router(state)
 }
+
+// ============================================================
+// handlers::auth::login — POST /api/v1/auth/login
+// ============================================================
 
 #[sqlx::test]
 async fn http_login_returns_200_and_tokens(pool: PgPool) {
@@ -41,9 +45,9 @@ async fn http_login_returns_200_and_tokens(pool: PgPool) {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(parsed.token_type, "Bearer");
-    assert!(!parsed.access_token.is_empty());
+    let parsed: AuthResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(parsed.access_token.kind, TokenKind::Bearer);
+    assert!(!parsed.access_token.value.is_empty());
 }
 
 #[sqlx::test]
@@ -69,6 +73,6 @@ async fn http_login_returns_401_json_shape_on_bad_password(pool: PgPool) {
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
 
     // Lock in the error contract shape
-    assert_eq!(json["error"]["code"], "invalid_credentials");
+    assert_eq!(json["error"]["code"], "INVALID_CREDENTIALS");
     assert!(json["error"]["message"].is_string());
 }

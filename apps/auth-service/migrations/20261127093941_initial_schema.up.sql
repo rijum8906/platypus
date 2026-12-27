@@ -82,7 +82,7 @@ CREATE TABLE tokens
     id         uuid PRIMARY KEY     DEFAULT gen_random_uuid(),
     user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     scope      TEXT        NOT NULL
-        CHECK (scope IN ('email_verification', 'password_reset')),
+        CHECK (scope IN ('email_verification', 'password_reset', 'change_email')),
     token_hash TEXT        NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
     used_at    timestamptz,

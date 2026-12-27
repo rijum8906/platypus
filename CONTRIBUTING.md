@@ -74,6 +74,13 @@ just migrate-revert auth-service
 Run both directions locally before you commit. Do not edit a migration that
 has already been applied to a shared database; add a new one instead.
 
+## Adding a route
+
+To add a new endpoint to `auth-service`, follow the step-by-step guide in
+[docs/ADDING_A_NEW_ROUTE.md](docs/ADDING_A_NEW_ROUTE.md). It covers contracts,
+models, repositories, services, handlers, routes, tests, and the layering
+rules.
+
 ## Tests
 
 - Unit tests go in the module they test, under `#[cfg(test)]`.

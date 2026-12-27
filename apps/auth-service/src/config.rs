@@ -52,7 +52,7 @@ pub struct Config {
     pub access_jwt_secret: String,
     /// Reserved for signing refresh tokens. Refresh tokens are currently opaque
     /// random strings, so no code reads this value.
-    pub refresh_jwt_secret: String,
+    pub scoped_jwt_secret: String,
 
     // === TTL (seconds) ===
     /// Lifetime of an access token, in seconds.

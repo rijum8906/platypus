@@ -8,7 +8,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth::{LoginResponse, SessionResponse};
+use contracts::auth_service::auth::{AuthResponse, SessionResponse};
 use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -41,8 +41,8 @@ async fn login(app: Router, email: &str, password: &str) -> String {
     assert_eq!(resp.status(), StatusCode::OK);
 
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-    let parsed: LoginResponse = serde_json::from_slice(&bytes).unwrap();
-    parsed.access_token
+    let parsed: AuthResponse = serde_json::from_slice(&bytes).unwrap();
+    parsed.access_token.value
 }
 
 /// Sends a request with an optional bearer token.
@@ -93,6 +93,10 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
+// ============================================================
+// handlers::auth::sessions — GET /api/v1/auth/sessions
+// ============================================================
+
 #[sqlx::test]
 async fn http_sessions_lists_the_current_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
@@ -119,7 +123,10 @@ async fn http_sessions_requires_a_token(pool: PgPool) {
     let resp = send(app(pool), "GET", "/api/v1/auth/sessions", None).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(body_json(resp).await["error"]["code"], "missing_auth");
+    assert_eq!(
+        body_json(resp).await["error"]["code"],
+        "MISSING_AUTHORIZATION_HEADER"
+    );
 }
 
 #[sqlx::test]
@@ -151,6 +158,10 @@ async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
     assert!(sessions[0].current);
     assert_ne!(sessions[0].id, first_session.to_string());
 }
+
+// ============================================================
+// handlers::auth::revoke_session — DELETE /api/v1/auth/sessions/{session_id}
+// ============================================================
 
 #[sqlx::test]
 async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool) {
@@ -195,8 +206,8 @@ async fn http_revoke_session_reports_unknown_ids_as_not_found(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await["error"]["code"], "session_not_found");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"]["code"], "SESSION_NOT_FOUND");
 }
 
 #[sqlx::test]
@@ -217,14 +228,14 @@ async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await["error"]["code"], "session_not_found");
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(body_json(resp).await["error"]["code"], "SESSION_NOT_FOUND");
     assert!(is_active(&pool, bobs_session).await);
     let _ = bob_token;
 }
 
 #[sqlx::test]
-async fn http_revoke_session_returns_422_for_a_malformed_id(pool: PgPool) {
+async fn http_revoke_session_returns_400_for_a_malformed_id(pool: PgPool) {
     seed_user(&pool, "erin@example.com", "hunter2").await;
 
     let app = app(pool.clone());
@@ -238,9 +249,9 @@ async fn http_revoke_session_returns_422_for_a_malformed_id(pool: PgPool) {
     )
     .await;
 
-    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
     let json = body_json(resp).await;
-    assert_eq!(json["error"]["code"], "validation_failed");
-    assert_eq!(json["error"]["fields"][0]["field"], "session_id");
+    assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
+    assert_eq!(json["error"]["details"][0]["field"], "session_id");
 }

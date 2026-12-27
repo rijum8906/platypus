@@ -39,4 +39,11 @@ impl AppState {
             started_at: None,
         }
     }
+    
+    /// Returns how many seconds the process has been running.
+    ///
+    /// Measured from the moment [`AppState`] was constructed.
+    pub fn uptime_secs(&self) -> u64 {
+        self.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0)
+    }
 }

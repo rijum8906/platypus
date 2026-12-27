@@ -8,7 +8,7 @@ use auth_service::middlewares::auth::AccessClaims;
 use auth_service::services::{auth, session};
 use chrono::{DateTime, Utc};
 use common::error::api::ApiError;
-use contracts::auth::LoginRequest;
+use contracts::auth_service::auth::LoginRequest;
 use uuid::Uuid;
 
 use sqlx::PgPool;
@@ -35,9 +35,10 @@ async fn seed_session(pool: &sqlx::PgPool, email: &str) -> (Uuid, Uuid) {
 
     auth::login(
         pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
-            email: email.into(),
+            username: None,
+            email: Some(email.into()),
             password: "hunter2".into(),
         },
         test_context(),
@@ -62,6 +63,10 @@ async fn revoked_at(pool: &sqlx::PgPool, session_id: Uuid) -> Option<DateTime<Ut
         .await
         .unwrap()
 }
+
+// ============================================================
+// services::session::logout — POST /api/v1/auth/logout
+// ============================================================
 
 #[sqlx::test]
 async fn logout_revokes_the_session(pool: PgPool) {
@@ -102,9 +107,10 @@ async fn logout_leaves_other_sessions_of_the_same_user_alone(pool: PgPool) {
     // A second login from another device creates another session.
     auth::login(
         &pool,
-        &test_config(),
+        test_config(),
         LoginRequest {
-            email: "carol@example.com".into(),
+            username: None,
+            email: Some("carol@example.com".into()),
             password: "hunter2".into(),
         },
         test_context(),

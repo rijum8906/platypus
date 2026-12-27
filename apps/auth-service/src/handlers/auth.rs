@@ -4,22 +4,25 @@
 //! validated JSON body, call the corresponding service function, and let
 //! [`common::error::api::ApiError`] render the error response. No business rules belong in this file.
 
+use crate::{
+    extractor::request_context::RequestContext, middlewares::auth::AccessClaims, services,
+    state::AppState,
+};
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::{
-    auth::{LoginRequest, LoginResponse, RegisterRequest, SessionResponse},
-    profile::ProfileResponse,
+use contracts::auth_service::auth::{
+    AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, DeleteAccountRequest,
+    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
+    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse,
+    RegisterRequest, SessionResponse,
 };
+use contracts::auth_service::profile::ProfileResponse;
+use contracts::auth_service::session::LogoutAllResponse;
 use uuid::Uuid;
-
-use crate::{
-    extractor::request_context::RequestContext, middlewares::auth::AccessClaims, services,
-    state::AppState,
-};
 
 /// `POST /api/v1/auth/register`
 ///
@@ -38,8 +41,8 @@ pub async fn register(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<RegisterRequest>,
-) -> ApiResult<(StatusCode, Json<LoginResponse>)> {
-    let resp = services::auth::register(&state.db, &state.config, req, ctx).await?;
+) -> ApiResult<(StatusCode, Json<AuthResponse>)> {
+    let resp = services::auth::register(&state.db, state.config, req, ctx).await?;
     Ok((StatusCode::CREATED, Json(resp)))
 }
 
@@ -60,8 +63,8 @@ pub async fn login(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<LoginRequest>,
-) -> ApiResult<Json<LoginResponse>> {
-    let resp = services::auth::login(&state.db, &state.config, req, ctx).await?;
+) -> ApiResult<Json<AuthResponse>> {
+    let resp = services::auth::login(&state.db, state.config, req, ctx).await?;
     Ok(Json(resp))
 }
 
@@ -84,6 +87,66 @@ pub async fn login(
 /// - `500` when the revoke or the follow-up lookup fails.
 pub async fn logout(State(state): State<AppState>, claims: AccessClaims) -> ApiResult<StatusCode> {
     services::session::logout(&state.db, claims).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/refresh`
+///
+/// Issues a new access token for a valid, unexpired refresh token. The refresh
+/// token must match a stored session digest and must not be revoked.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is missing or has the wrong shape.
+/// - `401` ([`ApiError::TokenInvalid`]) when the refresh token is unknown.
+/// - `401` ([`ApiError::TokenRevoked`]) when the session was revoked.
+/// - `401` ([`ApiError::TokenExpired`]) when the session has expired.
+/// - `500` when the session lookup or token signing fails.
+pub async fn refresh(
+    State(state): State<AppState>,
+    Json(req): Json<RefreshRequest>,
+) -> ApiResult<Json<RefreshResponse>> {
+    let resp = services::auth::refresh(&state.db, state.config, req).await?;
+    Ok(Json(resp))
+}
+
+/// `GET /api/v1/auth/me`
+///
+/// Returns the authenticated user's account and profile details.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the user or profile lookup fails.
+pub async fn me(
+    State(state): State<AppState>,
+    access_claims: AccessClaims,
+) -> ApiResult<Json<MeResponse>> {
+    let resp = services::auth::me(&state.db, state.config, access_claims).await?;
+    Ok(Json(resp))
+}
+
+/// `DELETE /api/v1/auth/me`
+///
+/// Soft-deletes the authenticated caller's account after checking the current
+/// password. All sessions are revoked and pending tokens are deleted. Replies
+/// `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the body is malformed or the
+///   password is empty.
+/// - `401` when the bearer token is missing, invalid, or expired, or the
+///   password is wrong.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the transaction or a write fails.
+pub async fn delete_me(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<DeleteAccountRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::delete_me(&state.db, claims, req).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -130,15 +193,180 @@ pub async fn revoke_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// POST /api/v1/auth/profile/{profile_id}
+/// `POST /api/v1/auth/logout-all`
 ///
-/// Get public profile informnation of an user
+/// Revokes every active session that belongs to the caller, including the
+/// current one, and returns how many sessions were ended.
 ///
 /// # Errors
 ///
-/// - `422` ([`ApiError::Validation`]) when the path segment in not a UUID
-/// - `404` ([`ApiError::NotFound`]) when the request profile is not found
-/// - `500` when profile finding query fails (database error)
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `500` when the transaction or revoke query fails.
+pub async fn logout_all(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+) -> ApiResult<Json<LogoutAllResponse>> {
+    let resp = services::session::logout_all(&state.db, claims).await?;
+    Ok(Json(resp))
+}
+
+/// `POST /api/v1/auth/password/change`
+///
+/// Verifies the caller's current password, sets the new one, and revokes every
+/// other session. The current session stays active.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or the new password fails the
+///   password policy.
+/// - `401` when the bearer token is missing, invalid, or expired, or when
+///   `old_password` does not match.
+/// - `500` when hashing, the transaction, the update, or the revoke fails.
+pub async fn change_password(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<PasswordChangeRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::change_password(&state.db, state.config, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/password/forgot`
+///
+/// Starts the password reset flow for an account, found by email or username.
+/// Replies `204 No Content` so the response does not reveal whether the account
+/// exists.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or has neither or both identifiers.
+/// - `401` ([`ApiError::InvalidCredentials`]) when no account matches.
+/// - `500` when the lookup, signing, or insert fails.
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Json(req): Json<ForgotPasswordRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::forgot_password(&state.db, state.config, ctx, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/password/reset`
+///
+/// Consumes a reset token, sets the new password, and revokes the token so it
+/// cannot be reused.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is malformed or the new password fails the
+///   password policy.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used.
+/// - `500` when hashing, the transaction, or the update fails.
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Json(req): Json<PasswordResetRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::reset_password(&state.db, state.config, ctx, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/change`
+///
+/// Starts an email change for the authenticated caller. The caller must send
+/// their current password. Replies `204 No Content`; delivery is not
+/// implemented yet, so the token is stored in the database only.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the body is malformed or the new
+///   email equals the current one.
+/// - `401` when the bearer token is missing, invalid, or expired, or the
+///   password does not match.
+/// - `409` ([`ApiError::AccountAlreadyExists`]) when another account uses the
+///   new email.
+/// - `500` when the lookup, signing, or insert fails.
+pub async fn change_email(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<ChangeEmailRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::change_email(&state.db, state.config, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/change/confirm`
+///
+/// Consumes a change-email token, sets the new email, marks it verified, and
+/// revokes all sessions. Replies `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the token is missing or empty.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used.
+/// - `409` ([`ApiError::AccountAlreadyExists`]) when another account uses the
+///   new email.
+/// - `500` when the transaction or update fails.
+pub async fn confirm_change_email(
+    State(state): State<AppState>,
+    Json(req): Json<ChangeEmailConfirmRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::confirm_change_email(&state.db, state.config, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/verify/request`
+///
+/// Starts the email verification flow for the authenticated caller and replies
+/// with `204 No Content`. Delivery is not implemented yet; the token is stored
+/// in the database. A verified account gets `204` without a new token.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::InvalidAuth`]) when the account is deleted or not
+///   active.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the lookup, signing, or insert fails.
+pub async fn request_email_verification(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+) -> ApiResult<StatusCode> {
+    services::auth::request_email_verification(&state.db, state.config, claims).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/email/verify`
+///
+/// Consumes a verification token and marks the user's email as verified.
+/// Replies `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the token is missing or empty.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used.
+/// - `500` when the transaction or update fails.
+pub async fn verify_email(
+    State(state): State<AppState>,
+    Json(req): Json<EmailVerifyRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::verify_email(&state.db, state.config, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/v1/auth/profile/{profile_id}`
+///
+/// Returns the public fields of a profile. Authentication is not required, so
+/// the response only contains fields that are safe to show to any caller.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the path segment is not a UUID.
+/// - `404` ([`ApiError::NotFound`]) when no profile has this id.
+/// - `500` when the profile lookup fails.
 pub async fn profile(
     State(state): State<AppState>,
     Path(profile_id): Path<String>,

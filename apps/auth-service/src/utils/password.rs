@@ -1,8 +1,9 @@
 //! Password hashing and verification with Argon2id.
 
 use argon2::{
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
+    Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
 };
+use common::error::api::ApiResult;
 
 /// Hashes `password` with the Argon2id defaults, returning a PHC string.
 ///
@@ -30,14 +31,19 @@ pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Er
 /// credential from a corrupt row: both must end in the same generic 401. The
 /// parameters come from the PHC string itself, so hashes created with different
 /// cost settings keep verifying.
-pub fn verify_password(password: &str, hash: &str) -> bool {
-    let Ok(parsed_hash) = PasswordHash::new(hash) else {
-        return false;
-    };
-
-    Argon2::default()
-        .verify_password(password.as_bytes(), &parsed_hash)
-        .is_ok()
+///
+/// # Errors
+///
+/// Never returns `Err` today: a wrong password, an empty hash, and a malformed
+/// hash all return `Ok(false)`. The `ApiResult` return type stays so callers do
+/// not change if verification later needs to report an internal failure.
+pub fn verify_password(password: &str, password_hash: &str) -> ApiResult<bool> {
+    match Argon2::default().verify_password(password.as_bytes(), password_hash) {
+        Ok(()) => Ok(true),
+        // A mismatch and an unreadable hash both mean "not verified"; callers
+        // must not tell them apart.
+        Err(_) => Ok(false),
+    }
 }
 
 #[cfg(test)]
@@ -58,23 +64,23 @@ mod tests {
     #[test]
     fn correct_password_verifies() {
         let h = hash("hunter2");
-        assert!(verify_password("hunter2", &h));
+        assert!(verify_password("hunter2", &h).unwrap());
     }
 
     #[test]
     fn wrong_password_rejects() {
         let h = hash("hunter2");
-        assert!(!verify_password("hunter3", &h));
+        assert!(!verify_password("hunter3", &h).unwrap());
     }
 
     #[test]
     fn malformed_hash_returns_false() {
-        assert!(!verify_password("hunter2", "not-a-valid-hash"));
+        assert!(!verify_password("hunter2", "not-a-valid-hash").unwrap());
     }
 
     #[test]
     fn empty_hash_returns_false() {
-        assert!(!verify_password("hunter2", ""));
+        assert!(!verify_password("hunter2", "").unwrap());
     }
 
     #[test]
@@ -83,7 +89,7 @@ mod tests {
         let second = hash("hunter2");
 
         assert_ne!(first, second);
-        assert!(verify_password("hunter2", &first));
-        assert!(verify_password("hunter2", &second));
+        assert!(verify_password("hunter2", &first).unwrap());
+        assert!(verify_password("hunter2", &second).unwrap());
     }
 }

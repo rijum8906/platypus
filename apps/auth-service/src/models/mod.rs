@@ -4,7 +4,10 @@
 //! repositories. They are not API contracts — anything sent over HTTP lives in
 //! the `contracts` crate instead.
 
+use core::fmt;
+use std::fmt::Formatter;
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use sqlx::prelude::FromRow;
 use sqlx::Type;
 use sqlx::types::ipnetwork::IpNetwork;
@@ -119,12 +122,31 @@ pub struct Token {
 }
 
 /// Purpose a single-use [`Token`] was issued for.
-#[derive(Debug, Type)]
+#[derive(Debug, Type, Deserialize, Serialize, Clone, Eq, PartialEq)]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum TokenScope {
     /// Confirms the user's email address.
     EmailVerification,
     /// Lets the user set a new password.
     PasswordReset,
+    /// Confirms a new email address before it replaces the current one.
+    ChangeEmail,
+}
+
+impl fmt::Display for TokenScope {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match &self {
+            TokenScope::EmailVerification => {
+                write!(f, "email_verification")
+            }
+            TokenScope::PasswordReset => {
+                write!(f, "password_reset")
+            }
+            TokenScope::ChangeEmail => {
+                write!(f, "change_email")
+            }
+        }
+    }
 }
 
 /// A row from the `oauth_accounts` table.

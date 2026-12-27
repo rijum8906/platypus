@@ -67,7 +67,7 @@ pub async fn require_auth(
         .headers()
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::MissingAuth)?;
+        .ok_or(ApiError::MissingAuthorizationHeader)?;
 
     let token = header
         .strip_prefix("Bearer ")
@@ -84,7 +84,7 @@ pub async fn require_auth(
     })?;
 
     if data.claims.kind != "access" {
-        return Err(ApiError::InvalidTokenType);
+        return Err(ApiError::TokenInvalid);
     }
 
     req.extensions_mut().insert(data.claims);
