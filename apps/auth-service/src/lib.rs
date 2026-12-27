@@ -13,6 +13,8 @@
 //! Configuration comes from the environment via [`config::Config`] and is shared
 //! with handlers through [`state::AppState`]. Startup wiring lives in [`run`].
 
+extern crate core;
+
 pub mod config;
 pub mod extractor;
 pub mod handlers;

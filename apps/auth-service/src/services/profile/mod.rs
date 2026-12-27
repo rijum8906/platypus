@@ -22,8 +22,7 @@ use crate::repositories;
 /// - [`ApiError::Internal`] when the lookup query fails.
 pub async fn profile(pool: &PgPool, profile_id: Uuid) -> ApiResult<ProfileResponse> {
     let profile = repositories::profile::find_by_id(pool, profile_id)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?
+        .await?
         .ok_or(ApiError::NotFound(format!("profile {}", profile_id)))?;
 
     Ok(ProfileResponse {

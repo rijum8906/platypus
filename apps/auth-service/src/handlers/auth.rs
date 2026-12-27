@@ -87,6 +87,18 @@ pub async fn logout(State(state): State<AppState>, claims: AccessClaims) -> ApiR
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `POST /api/v1/auth/refresh`
+///
+/// Issues a new access token for a valid, unexpired refresh token. The refresh
+/// token must match a stored session digest and must not be revoked.
+///
+/// # Errors
+///
+/// - `422` when the JSON body is missing or has the wrong shape.
+/// - `401` ([`ApiError::TokenInvalid`]) when the refresh token is unknown.
+/// - `401` ([`ApiError::TokenRevoked`]) when the session was revoked.
+/// - `401` ([`ApiError::TokenExpired`]) when the session has expired.
+/// - `500` when the session lookup or token signing fails.
 pub async fn refresh(
     State(state): State<AppState>,
     refresh_request: RefreshRequest,
@@ -104,6 +116,15 @@ pub async fn refresh(
     Ok(Json(resp))
 }
 
+/// `GET /api/v1/auth/me`
+///
+/// Returns the authenticated user's account and profile details.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the user or profile lookup fails.
 pub async fn me(
     State(state): State<AppState>,
     access_claims: AccessClaims,
@@ -155,15 +176,16 @@ pub async fn revoke_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// POST /api/v1/auth/profile/{profile_id}
+/// `GET /api/v1/auth/profile/{profile_id}`
 ///
-/// Get public profile information of a user
+/// Returns the public fields of a profile. Authentication is not required, so
+/// the response only contains fields that are safe to show to any caller.
 ///
 /// # Errors
 ///
-/// - `422` ([`ApiError::Validation`]) when the path segment in not a UUID
-/// - `404` ([`ApiError::NotFound`]) when the request profile is not found
-/// - `500` when profile finding query fails (database error)
+/// - `422` ([`ApiError::Validation`]) when the path segment is not a UUID.
+/// - `404` ([`ApiError::NotFound`]) when no profile has this id.
+/// - `500` when the profile lookup fails.
 pub async fn profile(
     State(state): State<AppState>,
     Path(profile_id): Path<String>,

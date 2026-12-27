@@ -9,7 +9,6 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use validator::{Validate, ValidationError};
-use crate::auth_service::profile::ProfileResponse;
 
 pub const USERNAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z0-9._]{3,30}$").unwrap()
@@ -47,7 +46,7 @@ pub struct LoginRequest {
 
     /// Plaintext password, verified against the stored Argon2 hash.
     /// Policy is NOT enforced on login — only presence and a DoS bound.
-    #[validate(length(min = 1, max = 255))]
+    #[validate(length(min = 1, max = 128))]
     pub password: String,
 }
 
@@ -223,6 +222,22 @@ pub struct ForgotPasswordRequest {
 
 fn validate_forgot_password_identifiers(forgot_password_request: &ForgotPasswordRequest) -> Result<(), ValidationError> {
     validate_identifiers(forgot_password_request.username.as_deref(), forgot_password_request.email.as_deref())
+}
+
+#[derive(Debug, Serialize, Validate)]
+pub struct PasswordChangeRequest {
+    #[validate(length(min = 1, max = 128))]
+    pub old_password: String,
+    #[validate(custom(function = "validate_password"))]
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize, Validate)]
+pub struct PasswordResetRequest {
+    #[validate(length(min = 1))]
+    pub token: String,
+    #[validate(custom(function = "validate_password"))]
+    pub new_password: String,
 }
 
 

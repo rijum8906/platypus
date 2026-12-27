@@ -1,13 +1,25 @@
+//! Health check endpoint.
+//!
+//! The handler probes each dependency and reports the overall status. It does
+//! not check business data; only whether dependencies answer within the probe
+//! timeout.
+//!
+//! Does NOT belong here: business logic or database queries other than simple
+//! connectivity probes.
+
 use std::time::{Duration, Instant};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use sqlx::PgPool;
-use common::error::api::ApiResult;
 use contracts::common::{DependencyHealth, HealthResponse};
 use crate::state::AppState;
 
-
+/// `GET /health`
+///
+/// Probes every dependency and returns `200 OK` when all checks pass or
+/// `503 Service Unavailable` when any dependency fails. The `503` lets load
+/// balancers take a broken instance out of rotation.
 pub async fn health(State(app): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
     let mut checks = Vec::new();
 
@@ -16,7 +28,6 @@ pub async fn health(State(app): State<AppState>) -> (StatusCode, Json<HealthResp
 
     let any_error = checks.iter().any(|c| c.status == "error");
     let status = if any_error { "degraded" } else { "ok" };
-    // 503 if anything is down so load balancers pull the instance; 200 otherwise.
     let code = if any_error { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
 
     (
@@ -30,7 +41,11 @@ pub async fn health(State(app): State<AppState>) -> (StatusCode, Json<HealthResp
     )
 }
 
-/// Wraps a probe: measures latency, converts Result<(), String> into DependencyHealth.
+/// Runs one dependency probe with a two-second timeout.
+///
+/// Measures the latency and converts the probe result into a
+/// [`DependencyHealth`] entry: `"ok"` on success, `"error"` on failure or
+/// timeout.
 async fn probe(
     name: &'static str,
     fut: impl std::future::Future<Output = Result<(), String>>,
@@ -51,6 +66,9 @@ async fn probe(
     }
 }
 
+/// Checks that Postgres accepts a trivial query.
+///
+/// Returns a plain error string so the probe layer can report it to callers.
 async fn pg_ping(pool: &PgPool) -> Result<(), String> {
     sqlx::query("SELECT 1")
         .execute(pool)

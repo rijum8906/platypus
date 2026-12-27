@@ -1,5 +1,9 @@
 //! Queries against the `sessions` table.
 //!
+//! Functions return [`ApiResult`] with database errors already mapped; an
+//! insert maps a duplicate refresh-token digest to [`ApiError::Conflict`] and a
+//! missing user to [`ApiError::NotFound`].
+//!
 //! Does NOT belong here: deciding whether a session is still usable (callers
 //! check `revoked_at` and `expires_at`), whether a client IP may be trusted (see
 //! [`crate::extractor::request_context::RequestContext::effective_ip`]), or
@@ -7,8 +11,9 @@
 
 use std::net::IpAddr;
 
+use common::error::api::{ApiError, ApiResult};
 use sqlx::{
-    Column, PgPool, Postgres, QueryBuilder,
+    PgExecutor, Postgres, QueryBuilder,
     types::{
         Uuid,
         chrono::{DateTime, Utc},
@@ -50,19 +55,24 @@ impl OrderBy {
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the insert, including foreign-key
-/// violations when `user_id` does not exist and unique-constraint violations on
-/// `refresh_token_hash`.
+/// - [`ApiError::Conflict`] when a session with the same refresh-token digest
+///   already exists.
+/// - [`ApiError::NotFound`] when `user_id` does not exist (foreign-key
+///   violation).
+/// - [`ApiError::Internal`] for any other database failure.
 #[allow(clippy::too_many_arguments)]
-pub async fn insert(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+pub async fn insert<'e, E>(
+    executor: E,
     user_id: Uuid,
     token_hash: &str,
     user_agent: Option<&str>,
     device_id: Option<&str>,
     peer_ip: IpAddr,
     expires_at: DateTime<Utc>,
-) -> sqlx::Result<Session> {
+) -> ApiResult<Session>
+where
+    E: PgExecutor<'e>,
+{
     sqlx::query_as::<_, Session>(
         "INSERT INTO sessions
              (user_id, refresh_token_hash, user_agent, device_id, peer_ip, expires_at)
@@ -75,39 +85,50 @@ pub async fn insert(
     .bind(device_id)
     .bind(IpNetwork::from(peer_ip))
     .bind(expires_at)
-    .fetch_one(&mut **tx)
+    .fetch_one(executor)
     .await
+    .map_err(|e| super::map_insert_error(e, ApiError::conflict("session already exists")))
 }
 
 /// Fetches a session by primary key.
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the query. A missing row is reported as
+/// [`ApiError::Internal`] when the query fails. A missing row is reported as
 /// `Ok(None)`, not an error.
-pub async fn find_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await
+pub async fn find_by_id<'e, E>(executor: E, id: Uuid) -> ApiResult<Option<Session>>
+where
+    E: PgExecutor<'e>,
+{
+    Ok(
+        sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(executor)
+            .await?,
+    )
 }
 
 /// Fetches a session by primary key, but only if it belongs to `user_id`.
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the query. An unknown id or a session
+/// [`ApiError::Internal`] when the query fails. An unknown id or a session
 /// owned by another user is reported as `Ok(None)`, not an error.
-pub async fn find_by_id_and_user_id(
-    pool: &PgPool,
+pub async fn find_by_id_and_user_id<'e, E>(
+    executor: E,
     id: Uuid,
     user_id: Uuid,
-) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1 AND user_id = $2")
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
+) -> ApiResult<Option<Session>>
+where
+    E: PgExecutor<'e>,
+{
+    Ok(
+        sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE id = $1 AND user_id = $2")
+            .bind(id)
+            .bind(user_id)
+            .fetch_optional(executor)
+            .await?,
+    )
 }
 
 /// Fetches a session by its stored refresh-token digest.
@@ -117,16 +138,21 @@ pub async fn find_by_id_and_user_id(
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the query. An unknown digest is reported
+/// [`ApiError::Internal`] when the query fails. An unknown digest is reported
 /// as `Ok(None)`, not an error.
-pub async fn find_by_refresh_token_hash(
-    pool: &PgPool,
+pub async fn find_by_refresh_token_hash<'e, E>(
+    executor: E,
     refresh_token_hash: &str,
-) -> sqlx::Result<Option<Session>> {
-    sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE refresh_token_hash = $1")
-        .bind(refresh_token_hash)
-        .fetch_optional(pool)
-        .await
+) -> ApiResult<Option<Session>>
+where
+    E: PgExecutor<'e>,
+{
+    Ok(
+        sqlx::query_as::<_, Session>("SELECT * FROM sessions WHERE refresh_token_hash = $1")
+            .bind(refresh_token_hash)
+            .fetch_optional(executor)
+            .await?,
+    )
 }
 
 /// Fetches sessions owned by a user, sorted by `order_by` (descending) then id.
@@ -139,16 +165,19 @@ pub async fn find_by_refresh_token_hash(
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the query. An unknown or session-less
+/// [`ApiError::Internal`] when the query fails. An unknown or session-less
 /// user is reported as an empty vector, not an error.
-pub async fn find_many_by_user_id(
-    pool: &PgPool,
+pub async fn find_many_by_user_id<'e, E>(
+    executor: E,
     user_id: Uuid,
     is_revoked: bool,
     order_by: OrderBy,
     limit: i64,
     offset: i64,
-) -> sqlx::Result<Vec<Session>> {
+) -> ApiResult<Vec<Session>>
+where
+    E: PgExecutor<'e>,
+{
     let mut qb = QueryBuilder::<Postgres>::new("SELECT * FROM sessions WHERE user_id = ");
     qb.push_bind(user_id);
     if is_revoked {
@@ -162,19 +191,22 @@ pub async fn find_many_by_user_id(
     qb.push(" OFFSET ");
     qb.push_bind(offset.max(0));
 
-    qb.build_query_as::<Session>().fetch_all(pool).await
+    Ok(qb.build_query_as::<Session>().fetch_all(executor).await?)
 }
 
 /// Permanently removes a session row and returns the number of rows deleted.
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the delete. An unknown id returns
+/// [`ApiError::Internal`] when the delete fails. An unknown id returns
 /// `Ok(0)`.
-pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
+pub async fn delete_by_id<'e, E>(executor: E, id: Uuid) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
     let res = sqlx::query("DELETE FROM sessions WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(executor)
         .await?;
 
     Ok(res.rows_affected())
@@ -187,19 +219,22 @@ pub async fn delete_by_id(pool: &PgPool, id: Uuid) -> sqlx::Result<u64> {
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the delete. A user with no matching
+/// [`ApiError::Internal`] when the delete fails. A user with no matching
 /// sessions returns `Ok(0)`.
-pub async fn delete_all_by_user_id(
-    pool: &PgPool,
+pub async fn delete_all_by_user_id<'e, E>(
+    executor: E,
     user_id: &Uuid,
     revoked_only: bool,
-) -> sqlx::Result<u64> {
+) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
     let sql = match revoked_only {
         true => " DELETE FROM sessions WHERE user_id = $1 AND revoked_at IS NOT NULL",
         false => " DELETE FROM sessions WHERE user_id = $1",
     };
 
-    let res = sqlx::query(sql).bind(user_id).execute(pool).await?;
+    let res = sqlx::query(sql).bind(user_id).execute(executor).await?;
 
     Ok(res.rows_affected())
 }
@@ -212,24 +247,74 @@ pub async fn delete_all_by_user_id(
 ///
 /// # Errors
 ///
-/// Propagates any [`sqlx::Error`] from the update.
-pub async fn revoke_by_id_and_user_id(pool: &PgPool, id: Uuid, user_id: Uuid) -> sqlx::Result<u64> {
-    let res = sqlx::query("UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at is NULL")
-        .bind(id)
-        .bind(user_id)
-        .execute(pool)
-        .await?;
+/// [`ApiError::Internal`] when the update fails.
+pub async fn revoke_by_id_and_user_id<'e, E>(
+    executor: E,
+    id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
+    let res = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at is NULL",
+    )
+    .bind(id)
+    .bind(user_id)
+    .execute(executor)
+    .await?;
 
     Ok(res.rows_affected())
 }
 
-pub async fn revoke_all_active_by_user_id(pool: &PgPool, user_id: Uuid) -> sqlx::Result<u64> {
+/// Marks every active session of `user_id` as revoked.
+///
+/// Returns the number of rows updated; sessions that are already revoked are
+/// left unchanged and not counted.
+///
+/// # Errors
+///
+/// [`ApiError::Internal`] when the update fails.
+pub async fn revoke_all_active_by_user_id<'e, E>(
+    executor: E,
+    user_id: Uuid,
+) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
     let res = sqlx::query(
         "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
     )
     .bind(user_id)
-    .execute(pool)
+    .execute(executor)
     .await?;
+
+    Ok(res.rows_affected())
+}
+
+/// Revokes all sessions of `user_id` except `current_session_id`.
+///
+/// Used after a password change so other devices must sign in again while the
+/// caller keeps its own session.
+///
+/// # Errors
+///
+/// [`ApiError::Internal`] when the update fails.
+pub async fn revoke_other_sessions<'e, E>(
+    executor: E,
+    user_id: Uuid,
+    current_session_id: Uuid,
+) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
+    let res = sqlx::query(
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL"
+    )
+        .bind(user_id)
+        .bind(current_session_id)
+        .execute(executor)
+        .await?;
 
     Ok(res.rows_affected())
 }

@@ -43,7 +43,7 @@ async fn register_creates_account_and_session(pool: PgPool) {
     assert_eq!(username, "erin");
     assert_ne!(password_hash, "Hunter2!");
     assert!(password_hash.starts_with("$argon2id$"));
-    assert!(verify_password("Hunter2!", &password_hash));
+    assert!(verify_password("Hunter2!", &password_hash).unwrap());
 
     // Registration logged the account in: one session was issued.
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")

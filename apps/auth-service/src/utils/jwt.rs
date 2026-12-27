@@ -4,18 +4,22 @@
 //! are *not* JWTs — they are opaque random values stored as digests (see
 //! [`crate::services::auth`]).
 
+use std::cmp::PartialEq;
 use std::fmt::Display;
 
 use chrono::Duration;
-use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use jsonwebtoken::{decode, encode, Algorithm, EncodingKey, Header, DecodingKey, Validation};
+use serde::{Deserialize, Serialize};
 use sqlx::types::{Uuid, chrono::Utc};
-
+use common::error::api::{ApiError, ApiResult};
 use crate::middlewares::auth::AccessClaims;
+use crate::models::TokenScope;
 
 /// Families of token the service may issue.
 ///
 /// The family is carried in [`AccessClaims::kind`] and checked by every consumer,
 /// so a token minted for one flow cannot be replayed in another.
+#[derive(Debug, Serialize, Deserialize, Eq, PartialEq)]
 pub enum TokenKind {
     /// Short-lived token presented on every authenticated request.
     Access,
@@ -66,6 +70,88 @@ pub fn sign_token(
         &claims,
         &EncodingKey::from_secret(secret.as_bytes())?,
     )
+}
+
+/// Claims carried by a scoped token.
+///
+/// A scoped token authorizes one action (for example a password reset) for one
+/// user and nothing else.
+#[derive(Deserialize, Serialize)]
+pub struct ScopedClaims {
+    /// User id the token was issued for, as a UUID string.
+    pub sub: String,
+    /// Action the token is valid for; checked against the stored token row.
+    pub scope: TokenScope,
+    /// Issued-at time, in Unix seconds.
+    pub iat: i64,
+    /// Expiry time, in Unix seconds.
+    pub exp: i64,
+    /// Token family marker, always `"scoped"`.
+    pub kind: TokenKind,
+}
+
+/// Signs a scoped token for `user_id` and `token_scope` that expires after
+/// `ttl_secs`.
+///
+/// The token is an HS256 JWT signed with `secret`. Callers should also store
+/// the token digest so it can be revoked or used only once.
+///
+/// # Errors
+///
+/// Returns a [`jsonwebtoken::errors::Error`] when the secret is unusable as an
+/// HMAC key or serialization of the claims fails.
+pub fn sign_scoped_token(
+    user_id: Uuid,
+    token_scope: TokenScope,
+    secret: &str,
+    ttl_secs: i64,
+) -> Result<String, jsonwebtoken::errors::Error> {
+    let now = Utc::now();
+    let claims = ScopedClaims {
+        sub: user_id.to_string(),
+        scope: token_scope,
+        iat: now.timestamp(),
+        exp: (now + Duration::seconds(ttl_secs)).timestamp(),
+        kind: TokenKind::Scoped
+    };
+
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes())?,
+    )
+}
+
+/// Verifies a scoped token and returns its claims.
+///
+/// Checks the signature, the expiry, and the algorithm against `secret`.
+/// Verifying the token does not check whether it was already used; the caller
+/// must look up the stored digest for that.
+///
+/// # Errors
+///
+/// - [`ApiError::TokenExpired`] when the `exp` claim is in the past.
+/// - [`ApiError::InvalidAuth`] when the signature is wrong, the token is
+///   malformed, or the algorithm is not the expected one.
+pub fn verify_scoped_token(
+    token: impl AsRef<[u8]>,
+    secret: &str,
+) -> ApiResult<ScopedClaims> {
+    let data = decode::<ScopedClaims>(
+        token,
+        &DecodingKey::from_secret(secret.as_bytes()).unwrap(),
+        &Validation::default(),
+    )
+        .map_err(|e| match e.kind() {
+            jsonwebtoken::errors::ErrorKind::ExpiredSignature => ApiError::TokenExpired,
+            _ => ApiError::InvalidAuth,
+        })?;
+
+    if data.claims.kind != TokenKind::Scoped {
+        return Err(ApiError::InvalidAuth);
+    }
+    
+    Ok(data.claims)
 }
 
 #[cfg(test)]

@@ -49,15 +49,16 @@ use crate::utils::token::hash_token;
 /// 1. Trim and lowercase the email, trim the username, and collect empty fields
 ///    into one validation error.
 /// 2. Hash the password; only the PHC string reaches the database.
-/// 3. Insert the account, mapping a unique violation to
-///    [`ApiError::AccountExists`].
+/// 3. Insert the account; the repository maps a duplicate email or username to
+///    [`ApiError::AccountAlreadyExists`].
 /// 4. Issue the first token pair for the new account (`helpers::issue_token_pair`).
 ///
 /// # Errors
 ///
 /// - [`ApiError::Validation`] when `email`, `username`, or `password` is empty
 ///   after trimming.
-/// - [`ApiError::AccountExists`] when the email or username is already taken.
+/// - [`ApiError::AccountAlreadyExists`] when the email or username is already
+///   taken.
 /// - [`ApiError::Internal`] when hashing, the insert, or token issue fails; the
 ///   database or hashing error is preserved as the source.
 pub async fn register(
@@ -68,33 +69,20 @@ pub async fn register(
 ) -> ApiResult<AuthResponse> {
     req.validate()?;
 
-    // Transaction
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    let mut tx = pool.begin().await?;
 
     let password_hash = hash_password(&req.password)
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to hash password: {e}")))?;
 
-    let user = repositories::user::insert(&mut tx, &req.email, &req.username, &password_hash)
-        .await
-        .map_err(|e| match e {
-            sqlx::Error::Database(db) if db.is_unique_violation() => ApiError::AccountAlreadyExists,
-            e => ApiError::Internal(e.into()),
-        })?;
+    let user = repositories::user::insert(&mut *tx, &req.email, &req.username, &password_hash)
+        .await?;
 
-    repositories::profile::insert(&mut tx, user.id, &req.name, &req.name, None, None)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    repositories::profile::insert(&mut *tx, user.id, &req.name, &req.name, None, None).await?;
 
-    // Issue tokens
     let (access_token, refresh_token) =
         issue_token_pair(&mut tx, config.clone(), user.id, &ctx).await?;
 
-    tx.commit()
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    tx.commit().await?;
 
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
@@ -137,27 +125,19 @@ pub async fn login(
 ) -> ApiResult<AuthResponse> {
     req.validate()?;
 
-    // Find User and Verify Password
     let user = find_user_by_email_or_username(pool, req.email.as_deref(), req.username.as_deref())
         .await?;
 
-    if !verify_password(&req.password, &user.password_hash) {
+    if !verify_password(&req.password, &user.password_hash)? {
         return Err(ApiError::InvalidCredentials);
     }
 
-    // Start Transaction
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    let mut tx = pool.begin().await?;
 
-    // Issue tokens
     let (access_token, refresh_token) =
         issue_token_pair(&mut tx, config.clone(), user.id, &ctx).await?;
 
-    tx.commit()
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?;
+    tx.commit().await?;
 
     let profile = utils::queries::get_user_profile(pool, user.id).await?;
 
@@ -170,6 +150,20 @@ pub async fn login(
     ))
 }
 
+/// Issues a new access token from a valid refresh token.
+///
+/// The presented refresh token is hashed and matched against a stored session
+/// digest. Revoked, expired, and unknown tokens are rejected without revealing
+/// which case applied.
+///
+/// # Errors
+///
+/// - [`ApiError::Validation`] when the request body is malformed.
+/// - [`ApiError::TokenRevoked`] when the matching session was revoked.
+/// - [`ApiError::TokenExpired`] when the matching session has expired.
+/// - [`ApiError::InvalidAuth`] when the access token's `sub` is not a UUID.
+/// - [`ApiError::TokenInvalid`] when no session matches the refresh token digest.
+/// - [`ApiError::Internal`] when the lookup or token signing fails.
 pub async fn refresh(
     pool: &PgPool,
     config: Arc<Config>,
@@ -182,8 +176,7 @@ pub async fn refresh(
     let refresh_token_hash = hash_token(&refresh_request.refresh_token);
 
     let session = repositories::session::find_by_refresh_token_hash(pool, &refresh_token_hash)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?
+        .await?
         .ok_or(ApiError::TokenInvalid)?;
 
     if session.revoked_at.is_some() {
@@ -204,6 +197,17 @@ pub async fn refresh(
     })
 }
 
+/// Returns the authenticated user's account and profile details.
+///
+/// The user id comes from the verified access token's `sub` claim, so a caller
+/// can only read its own record.
+///
+/// # Errors
+///
+/// - [`ApiError::InvalidAuth`] when the token's `sub` is not a UUID.
+/// - [`ApiError::TokenInvalid`] when no user has this id.
+/// - [`ApiError::Internal`] when the user lookup fails, or when the user has no
+///   profile row.
 pub async fn me(
     pool: &PgPool,
     config: Arc<Config>,
@@ -212,13 +216,11 @@ pub async fn me(
     let user_id = user_id(&access_claims)?;
     
     let user = repositories::user::find_by_id(pool, user_id)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?
+        .await?
         .ok_or(ApiError::TokenInvalid)?;
-    
+
     let profile = repositories::profile::find_by_user_id(pool, user_id)
-        .await
-        .map_err(|e| ApiError::Internal(e.into()))?
+        .await?
         .ok_or(ApiError::Internal(anyhow::anyhow!(
             "User exists without profile {}",
             user_id

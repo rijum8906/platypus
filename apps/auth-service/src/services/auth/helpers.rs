@@ -19,16 +19,24 @@ use crate::{config::Config, extractor::request_context::RequestContext, reposito
 use crate::models::{Profile, User};
 use crate::utils::token::generate_token_pair;
 
+/// Looks up a user by email when present, otherwise by username.
+///
+/// An unknown user is reported as [`ApiError::InvalidCredentials`], the same
+/// error a wrong password returns, so callers do not reveal whether an account
+/// exists.
+///
+/// # Errors
+///
+/// - [`ApiError::InvalidCredentials`] when no user matches the given field.
+/// - [`ApiError::Internal`] when the lookup query fails.
 pub async fn find_user_by_email_or_username(pool: &PgPool, email: Option<&str>, username: Option<&str>) -> ApiResult<User> {
     if let Some(email) = email {
         repositories::user::find_by_email(pool, email)
-            .await
-            .map_err(|e| ApiError::Internal(e.into()))?
+            .await?
             .ok_or(ApiError::InvalidCredentials)
     } else {
         repositories::user::find_by_username(pool, username.unwrap())
-            .await
-            .map_err(|e| ApiError::Internal(e.into()))?
+            .await?
             .ok_or(ApiError::InvalidCredentials)
     }
 }
@@ -42,6 +50,9 @@ pub async fn find_user_by_email_or_username(pool: &PgPool, email: Option<&str>, 
 ///
 /// # Errors
 ///
+/// - [`ApiError::Conflict`] when the refresh-token digest collides with an
+///   existing session (practically impossible), or [`ApiError::NotFound`] when
+///   `user_id` no longer exists.
 /// - [`ApiError::Internal`] when inserting the session row or signing the access
 ///   token fails. A signature failure leaves the new session unused until it
 ///   expires; there is no token that could reference it.
@@ -55,7 +66,7 @@ pub async fn issue_token_pair(
     let refresh_expires = Utc::now() + chrono::Duration::seconds(config.refresh_token_ttl as i64);
 
     let session = repositories::session::insert(
-        tx,
+        &mut **tx,
         user_id,
         &refresh_hash,
         ctx.user_agent.as_deref(),
@@ -63,8 +74,7 @@ pub async fn issue_token_pair(
         ctx.peer_ip,
         refresh_expires,
     )
-    .await
-    .map_err(|e| ApiError::Internal(e.into()))?;
+    .await?;
 
     let access_token = jwt::sign_token(
         user_id,
@@ -78,6 +88,10 @@ pub async fn issue_token_pair(
 }
 
 
+/// Builds the response body shared by register and login.
+///
+/// The email comes from the account and the display name from the profile, so
+/// both rows must already exist.
 pub(super) fn auth_response(user: User, profile: Profile, config: Arc<Config>, access_token: String, refresh_token: String) -> AuthResponse {
     AuthResponse {
         user: UserResponse {
@@ -98,6 +112,7 @@ pub(super) fn auth_response(user: User, profile: Profile, config: Arc<Config>, a
     }
 }
 
+/// Maps a stored profile row to the profile part of `GET /me`.
 pub(super) fn my_profile_response(profile: Profile) -> MyProfileResponse {
     MyProfileResponse {
         id: profile.id,
@@ -109,6 +124,7 @@ pub(super) fn my_profile_response(profile: Profile) -> MyProfileResponse {
     }
 }
 
+/// Maps a stored user row to the account part of `GET /me`.
 pub(super) fn my_user_response(user: User) -> MyUserResponse {
     MyUserResponse {
         id: user.id,
