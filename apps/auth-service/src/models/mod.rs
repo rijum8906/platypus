@@ -123,6 +123,7 @@ pub struct Token {
 
 /// Purpose a single-use [`Token`] was issued for.
 #[derive(Debug, Type, Deserialize, Serialize, Clone, Eq, PartialEq)]
+#[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 pub enum TokenScope {
     /// Confirms the user's email address.
     EmailVerification,

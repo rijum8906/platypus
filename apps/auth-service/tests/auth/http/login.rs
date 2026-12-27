@@ -21,6 +21,10 @@ fn app(pool: sqlx::PgPool) -> Router {
     router(state)
 }
 
+// ============================================================
+// handlers::auth::login — POST /api/v1/auth/login
+// ============================================================
+
 #[sqlx::test]
 async fn http_login_returns_200_and_tokens(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;

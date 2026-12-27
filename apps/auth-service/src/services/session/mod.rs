@@ -212,8 +212,7 @@ pub async fn forgot_password(
 /// - [`ApiError::InvalidAuth`] when the token's `sub` or `sid` is not a UUID,
 ///   the user no longer exists, or `old_password` does not match.
 /// - [`ApiError::Internal`] when the transaction, hashing, update, or revoke
-///   fails, when password verification errors internally (malformed stored
-///   hash), or when the password update affects no rows.
+///   fails, or when the password update affects no rows.
 pub async fn change_password(
     pool: &PgPool,
     _config: Arc<Config>,

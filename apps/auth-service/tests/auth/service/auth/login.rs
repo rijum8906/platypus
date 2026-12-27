@@ -8,6 +8,10 @@ use sqlx::PgPool;
 
 use crate::common::{seed_user, test_config, test_context};
 
+// ============================================================
+// services::auth::login — POST /api/v1/auth/login
+// ============================================================
+
 #[sqlx::test]
 async fn login_succeeds_with_valid_credentials(pool: PgPool) {
     let uid = seed_user(&pool, "alice@example.com", "hunter2").await;

@@ -3,7 +3,7 @@
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::phc::SaltString,
 };
-use common::error::api::{ApiError, ApiResult};
+use common::error::api::ApiResult;
 
 /// Hashes `password` with the Argon2id defaults, returning a PHC string.
 ///
@@ -34,13 +34,15 @@ pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Er
 ///
 /// # Errors
 ///
-/// - [`ApiError::Internal`] when Argon2 fails while verifying against a parsed
-///   hash. A mismatch is returned as `Ok(false)`, not an error.
+/// Never returns `Err` today: a wrong password, an empty hash, and a malformed
+/// hash all return `Ok(false)`. The `ApiResult` return type stays so callers do
+/// not change if verification later needs to report an internal failure.
 pub fn verify_password(password: &str, password_hash: &str) -> ApiResult<bool> {
     match Argon2::default().verify_password(password.as_bytes(), password_hash) {
         Ok(()) => Ok(true),
-        Err(argon2::password_hash::Error::PasswordInvalid) => Ok(false),
-        Err(e) => Err(ApiError::Internal(anyhow::anyhow!("password verify failed: {e}"))),
+        // A mismatch and an unreadable hash both mean "not verified"; callers
+        // must not tell them apart.
+        Err(_) => Ok(false),
     }
 }
 

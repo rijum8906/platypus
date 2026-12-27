@@ -93,6 +93,10 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
+// ============================================================
+// handlers::auth::sessions — GET /api/v1/auth/sessions
+// ============================================================
+
 #[sqlx::test]
 async fn http_sessions_lists_the_current_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
@@ -154,6 +158,10 @@ async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
     assert!(sessions[0].current);
     assert_ne!(sessions[0].id, first_session.to_string());
 }
+
+// ============================================================
+// handlers::auth::revoke_session — DELETE /api/v1/auth/sessions/{session_id}
+// ============================================================
 
 #[sqlx::test]
 async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool) {

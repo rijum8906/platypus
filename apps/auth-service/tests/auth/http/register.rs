@@ -21,6 +21,10 @@ fn app(pool: sqlx::PgPool) -> Router {
     router(state)
 }
 
+// ============================================================
+// handlers::auth::register — POST /api/v1/auth/register
+// ============================================================
+
 #[sqlx::test]
 async fn http_register_returns_201_and_tokens(pool: PgPool) {
     let body = json!({

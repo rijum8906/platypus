@@ -64,6 +64,10 @@ async fn revoked_at(pool: &sqlx::PgPool, session_id: Uuid) -> Option<DateTime<Ut
         .unwrap()
 }
 
+// ============================================================
+// services::session::logout — POST /api/v1/auth/logout
+// ============================================================
+
 #[sqlx::test]
 async fn logout_revokes_the_session(pool: PgPool) {
     let (user_id, session_id) = seed_session(&pool, "alice@example.com").await;

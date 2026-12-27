@@ -1,5 +1,4 @@
-//! Direct calls to [`auth_service::services::session::list_sessions`] and
-//! [`auth_service::services::session::revoke_session`].
+//! Direct calls to [`auth_service::services::session::revoke_session`].
 
 use auth_service::middlewares::auth::AccessClaims;
 use auth_service::services::{auth, session};
@@ -56,103 +55,9 @@ async fn is_active(pool: &PgPool, session_id: Uuid) -> bool {
     .unwrap()
 }
 
-fn ids(sessions: &[contracts::auth_service::auth::SessionResponse]) -> Vec<Uuid> {
-    sessions
-        .iter()
-        .map(|session| Uuid::parse_str(&session.id).unwrap())
-        .collect()
-}
-
-#[sqlx::test]
-async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
-    let user_id = seed_user(&pool, "alice@example.com", "hunter2").await;
-
-    let first = login(&pool, user_id, "alice@example.com").await;
-    let second = login(&pool, user_id, "alice@example.com").await;
-
-    // Inactive rows must not appear: one expired, one revoked.
-    // make ordering explicit instead of relying on clock resolution
-    sqlx::query("UPDATE sessions SET created_at = now() - interval '1 hour' WHERE id = $1")
-        .bind(first).execute(&pool).await.unwrap();
-    sqlx::query("UPDATE sessions SET created_at = now() - interval '1 minute' WHERE id = $1")
-        .bind(second).execute(&pool).await.unwrap();
-
-    let sessions = session::list_sessions(&pool, claims(user_id, first))
-        .await
-        .expect("listing should succeed");
-
-    assert_eq!(ids(&sessions), [second, first]);
-    assert!(sessions[0].created_at >= sessions[1].created_at);
-    assert_eq!(sessions[0].peer_ip, "127.0.0.1");
-    assert_eq!(
-        sessions[0].user_agent.as_deref(),
-        Some("auth-service-tests/1.0")
-    );
-    assert_eq!(sessions[0].device_id.as_deref(), Some("test-device"));
-}
-
-#[sqlx::test]
-async fn list_sessions_marks_only_the_current_session(pool: PgPool) {
-    let user_id = seed_user(&pool, "bob@example.com", "hunter2").await;
-
-    let current = login(&pool, user_id, "bob@example.com").await;
-    let other = login(&pool, user_id, "bob@example.com").await;
-
-    let sessions = session::list_sessions(&pool, claims(user_id, current))
-        .await
-        .expect("listing should succeed");
-
-    assert_eq!(sessions.len(), 2);
-
-    let current_entry = sessions
-        .iter()
-        .find(|session| session.id == current.to_string())
-        .expect("current session should be listed");
-    let other_entry = sessions
-        .iter()
-        .find(|session| session.id == other.to_string())
-        .expect("other session should be listed");
-
-    assert!(current_entry.current);
-    assert!(!other_entry.current);
-}
-
-#[sqlx::test]
-async fn list_sessions_never_includes_another_users_sessions(pool: PgPool) {
-    let alice_id = seed_user(&pool, "alice@example.com", "hunter2").await;
-    let bob_id = seed_user(&pool, "bob@example.com", "hunter2").await;
-
-    let alices_session = login(&pool, alice_id, "alice@example.com").await;
-    let bobs_session = login(&pool, bob_id, "bob@example.com").await;
-
-    let sessions = session::list_sessions(&pool, claims(alice_id, alices_session))
-        .await
-        .expect("listing should succeed");
-
-    assert_eq!(ids(&sessions), [alices_session]);
-    assert!(!ids(&sessions).contains(&bobs_session));
-}
-
-#[sqlx::test]
-async fn list_sessions_rejects_a_malformed_subject(pool: PgPool) {
-    let user_id = seed_user(&pool, "carol@example.com", "hunter2").await;
-    let session_id = login(&pool, user_id, "carol@example.com").await;
-
-    let err = session::list_sessions(
-        &pool,
-        AccessClaims {
-            sub: "not-a-user-id".into(),
-            sid: session_id.to_string(),
-            exp: 0,
-            iat: 0,
-            kind: "access".into(),
-        },
-    )
-    .await
-    .expect_err("a malformed sub should fail");
-
-    assert!(matches!(err, ApiError::InvalidAuth));
-}
+// ============================================================
+// services::session::revoke_session — DELETE /api/v1/auth/sessions/{session_id}
+// ============================================================
 
 #[sqlx::test]
 async fn revoke_session_ends_another_device_and_keeps_the_current_one(pool: PgPool) {
@@ -171,7 +76,13 @@ async fn revoke_session_ends_another_device_and_keeps_the_current_one(pool: PgPo
     let sessions = session::list_sessions(&pool, claims(user_id, current_device))
         .await
         .expect("listing should succeed");
-    assert_eq!(ids(&sessions), [current_device]);
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|s| Uuid::parse_str(&s.id).unwrap())
+            .collect::<Vec<_>>(),
+        [current_device]
+    );
 }
 
 #[sqlx::test]

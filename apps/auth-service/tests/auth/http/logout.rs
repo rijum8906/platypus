@@ -70,6 +70,10 @@ async fn is_revoked(pool: &sqlx::PgPool, email: &str) -> bool {
     .unwrap()
 }
 
+// ============================================================
+// handlers::auth::logout — POST /api/v1/auth/logout
+// ============================================================
+
 #[sqlx::test]
 async fn http_logout_revokes_the_session_and_returns_204(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;

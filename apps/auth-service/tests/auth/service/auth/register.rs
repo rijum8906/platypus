@@ -18,6 +18,10 @@ fn request(email: &str, username: &str, password: &str) -> RegisterRequest {
     }
 }
 
+// ============================================================
+// services::auth::register — POST /api/v1/auth/register
+// ============================================================
+
 #[sqlx::test]
 async fn register_creates_account_and_session(pool: PgPool) {
     let resp = auth::register(
