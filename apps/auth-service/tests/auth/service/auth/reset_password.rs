@@ -1,8 +1,8 @@
-//! Direct calls to [`auth_service::services::session::reset_password`].
+//! Direct calls to [`auth_service::services::auth::reset_password`].
 
 use auth_service::models::TokenScope;
 use auth_service::repositories;
-use auth_service::services::{auth, session};
+use auth_service::services::auth;
 use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use chrono::{Duration, Utc};
@@ -55,7 +55,7 @@ async fn login(pool: &PgPool, email: &str, password: &str) -> Result<(), ApiErro
 }
 
 // ============================================================
-// services::session::reset_password — POST /api/v1/auth/password/reset
+// services::auth::reset_password — POST /api/v1/auth/password/reset
 // ============================================================
 
 #[sqlx::test]
@@ -63,7 +63,7 @@ async fn reset_password_updates_the_password_and_consumes_the_token(pool: PgPool
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
-    session::reset_password(
+    auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -93,7 +93,7 @@ async fn reset_password_rejects_a_reused_token(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
-    session::reset_password(
+    auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -105,7 +105,7 @@ async fn reset_password_rejects_a_reused_token(pool: PgPool) {
     .await
     .expect("first reset should succeed");
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -138,7 +138,7 @@ async fn reset_password_rejects_an_expired_token(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -161,7 +161,7 @@ async fn reset_password_rejects_a_token_with_the_wrong_scope(pool: PgPool) {
     let user_id = seed_user(&pool, "dave@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::EmailVerification).await;
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -200,7 +200,7 @@ async fn reset_password_rejects_a_token_for_another_user(pool: PgPool) {
     .await
     .unwrap();
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -217,7 +217,7 @@ async fn reset_password_rejects_a_token_for_another_user(pool: PgPool) {
 
 #[sqlx::test]
 async fn reset_password_rejects_a_malformed_token(pool: PgPool) {
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -237,7 +237,7 @@ async fn reset_password_rejects_a_weak_new_password(pool: PgPool) {
     let user_id = seed_user(&pool, "erin@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -278,7 +278,7 @@ async fn reset_password_rejects_an_unknown_token(pool: PgPool) {
     )
     .unwrap();
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         cfg,
         test_context(),
@@ -310,7 +310,7 @@ async fn reset_password_revokes_all_sessions(pool: PgPool) {
 
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
-    session::reset_password(
+    auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -356,7 +356,7 @@ async fn reset_password_rolls_back_the_token_when_the_password_update_fails(pool
     .await
     .expect("failure-injection trigger should be created");
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),
@@ -390,7 +390,7 @@ async fn reset_password_concurrent_same_token_lets_only_one_succeed(pool: PgPool
     let cfg = test_config();
 
     let (first, second) = tokio::join!(
-        session::reset_password(
+        auth::reset_password(
             &pool,
             cfg.clone(),
             test_context(),
@@ -399,7 +399,7 @@ async fn reset_password_concurrent_same_token_lets_only_one_succeed(pool: PgPool
                 new_password: "NewPass3!".into(),
             },
         ),
-        session::reset_password(
+        auth::reset_password(
             &pool,
             cfg,
             test_context(),
@@ -454,7 +454,7 @@ async fn reset_password_rejects_a_jwt_scope_that_differs_from_the_row(pool: PgPo
     .await
     .unwrap();
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         cfg,
         test_context(),
@@ -495,7 +495,7 @@ async fn reset_password_returns_internal_when_the_password_update_affects_no_row
     .await
     .expect("skipping trigger should be created");
 
-    let err = session::reset_password(
+    let err = auth::reset_password(
         &pool,
         test_config(),
         test_context(),

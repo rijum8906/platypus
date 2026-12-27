@@ -1,7 +1,7 @@
-//! Direct calls to [`auth_service::services::session::change_password`].
+//! Direct calls to [`auth_service::services::auth::change_password`].
 
 use auth_service::middlewares::auth::AccessClaims;
-use auth_service::services::{auth, session};
+use auth_service::services::auth;
 use chrono::{DateTime, Utc};
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{LoginRequest, PasswordChangeRequest};
@@ -56,7 +56,7 @@ async fn is_active(pool: &PgPool, session_id: Uuid) -> bool {
 }
 
 // ============================================================
-// services::session::change_password — POST /api/v1/auth/password/change
+// services::auth::change_password — POST /api/v1/auth/password/change
 // ============================================================
 
 #[sqlx::test]
@@ -66,7 +66,7 @@ async fn change_password_updates_the_password_and_keeps_the_current_session(pool
     let current_session = login(&pool, user_id, "alice@example.com", "Hunter2!").await;
     assert_ne!(other_session, current_session);
 
-    session::change_password(
+    auth::change_password(
         &pool,
         test_config(),
         claims(user_id, current_session),
@@ -116,7 +116,7 @@ async fn change_password_rejects_a_wrong_old_password(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let session_id = login(&pool, user_id, "bob@example.com", "Hunter2!").await;
 
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         claims(user_id, session_id),
@@ -151,7 +151,7 @@ async fn change_password_rejects_a_weak_new_password(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
     let session_id = login(&pool, user_id, "carol@example.com", "Hunter2!").await;
 
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         claims(user_id, session_id),
@@ -173,7 +173,7 @@ async fn change_password_rejects_a_weak_new_password(pool: PgPool) {
 
 #[sqlx::test]
 async fn change_password_rejects_a_malformed_subject(pool: PgPool) {
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         AccessClaims {
@@ -196,7 +196,7 @@ async fn change_password_rejects_a_malformed_subject(pool: PgPool) {
 
 #[sqlx::test]
 async fn change_password_rejects_an_unknown_user(pool: PgPool) {
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         claims(Uuid::new_v4(), Uuid::new_v4()),
@@ -230,7 +230,7 @@ async fn change_password_revokes_other_sessions_and_keeps_the_current_one(pool: 
             .await
             .unwrap();
 
-    session::change_password(
+    auth::change_password(
         &pool,
         test_config(),
         claims(user_id, current),
@@ -280,7 +280,7 @@ async fn change_password_rolls_back_when_the_session_revoke_fails(pool: PgPool) 
     .await
     .expect("failure-injection trigger should be created");
 
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         claims(user_id, current),
@@ -316,7 +316,7 @@ async fn change_password_rolls_back_when_the_session_revoke_fails(pool: PgPool) 
 async fn change_password_rejects_a_malformed_session_id(pool: PgPool) {
     let user_id = seed_user(&pool, "heidi@example.com", "Hunter2!").await;
 
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         AccessClaims {
@@ -346,7 +346,7 @@ async fn change_password_rejects_a_malformed_session_id(pool: PgPool) {
 async fn change_password_rejects_an_empty_old_password(pool: PgPool) {
     let user_id = seed_user(&pool, "ivan@example.com", "Hunter2!").await;
 
-    let err = session::change_password(
+    let err = auth::change_password(
         &pool,
         test_config(),
         claims(user_id, Uuid::new_v4()),

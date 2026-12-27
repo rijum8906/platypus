@@ -1,6 +1,6 @@
-//! Direct calls to [`auth_service::services::session::forgot_password`].
+//! Direct calls to [`auth_service::services::auth::forgot_password`].
 
-use auth_service::services::session;
+use auth_service::services::auth;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::ForgotPasswordRequest;
 
@@ -9,14 +9,14 @@ use sqlx::PgPool;
 use crate::common::{seed_user, test_config, test_context};
 
 // ============================================================
-// services::session::forgot_password — POST /api/v1/auth/password/forgot
+// services::auth::forgot_password — POST /api/v1/auth/password/forgot
 // ============================================================
 
 #[sqlx::test]
 async fn forgot_password_stores_a_reset_token_for_the_email(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    session::forgot_password(
+    auth::forgot_password(
         &pool,
         test_config(),
         test_context(),
@@ -44,7 +44,7 @@ async fn forgot_password_stores_a_reset_token_for_the_email(pool: PgPool) {
 async fn forgot_password_accepts_a_username(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    session::forgot_password(
+    auth::forgot_password(
         &pool,
         test_config(),
         test_context(),
@@ -66,7 +66,7 @@ async fn forgot_password_accepts_a_username(pool: PgPool) {
 
 #[sqlx::test]
 async fn forgot_password_rejects_an_unknown_account(pool: PgPool) {
-    let err = session::forgot_password(
+    let err = auth::forgot_password(
         &pool,
         test_config(),
         test_context(),
@@ -92,7 +92,7 @@ async fn forgot_password_rejects_missing_or_ambiguous_identifiers(pool: PgPool) 
     ];
 
     for (email, username) in cases {
-        let err = session::forgot_password(
+        let err = auth::forgot_password(
             &pool,
             test_config(),
             test_context(),

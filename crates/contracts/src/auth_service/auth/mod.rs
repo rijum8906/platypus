@@ -240,6 +240,14 @@ pub struct PasswordResetRequest {
     pub new_password: String,
 }
 
+/// Body for `POST /api/v1/auth/email/verify`.
+#[derive(Debug, Serialize, Deserialize, Validate)]
+pub struct EmailVerifyRequest {
+    /// Signed verification token sent to the user's email.
+    #[validate(length(min = 1, max = 4096))]
+    pub token: String,
+}
+
 
 #[cfg(test)]
 mod test {

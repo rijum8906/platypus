@@ -22,6 +22,10 @@ pub fn api_v1_auth(state: AppState) -> Router<AppState> {
             "/password/change",
             post(handlers::auth::change_password),
         )
+        .route(
+            "/email/verify/request",
+            post(handlers::auth::request_email_verification),
+        )
         .route_layer(middleware::from_fn_with_state(
             state,
             middlewares::auth::require_auth,
@@ -33,6 +37,7 @@ pub fn api_v1_auth(state: AppState) -> Router<AppState> {
         .route("/refresh", post(handlers::auth::refresh))
         .route("/password/forgot", post(handlers::auth::forgot_password))
         .route("/password/reset", post(handlers::auth::reset_password))
+        .route("/email/verify", post(handlers::auth::verify_email))
         .route("/profile/{profile_id}", get(handlers::auth::profile))
         .merge(private)
 }

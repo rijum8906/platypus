@@ -122,6 +122,25 @@ where
     Ok(res.rows_affected())
 }
 
+/// Sets `email_verified_at` to the current time for the user with `id`.
+///
+/// Returns the number of rows updated; `0` means the user does not exist.
+///
+/// # Errors
+///
+/// [`ApiError::Internal`] when the update fails.
+pub async fn mark_email_verified<'e, E>(executor: E, id: Uuid) -> ApiResult<u64>
+where
+    E: PgExecutor<'e>,
+{
+    let res = sqlx::query("UPDATE users SET email_verified_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(executor)
+        .await?;
+
+    Ok(res.rows_affected())
+}
+
 /// Clears `deleted_at` on a user row and returns the number of rows changed.
 ///
 /// # Errors
