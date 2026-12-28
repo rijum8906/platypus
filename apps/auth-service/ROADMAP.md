@@ -1,263 +1,113 @@
 # Auth Service Roadmap
 
-This plan lists the HTTP endpoints and code work needed to make `auth-service`
-a complete authentication service. It describes the code as it is today, then
-adds work in phases. Finish a phase before you start the next one.
+Working list for `auth-service`. Add what you need to build. Keep each detail
+short.
 
-Status key:
+## How to use
 
-- **Done**: implemented, routed, and tested.
-- **Partial**: routed, but some behavior is incomplete (for example, missing
-  refresh-token rotation or email delivery).
-- **Missing**: no code yet.
+- Put new HTTP endpoints under **Routes to build**.
+- Put supporting code under **Functions to build** when a route needs it.
+- Put larger ideas under **New features**.
+- Change `[ ]` to `[~]` when partial, and to `[x]` when code, route, and tests are done.
+- Keep each detail to one sentence.
 
-## 1. Current state
+## Routes to build or finish
 
-### Live endpoints
+| Done | Method | Path | Auth | Short details |
+|------|--------|------|------|---------------|
+| `[~]` | `POST` | `/api/v1/auth/refresh` | None (refresh token in body) | Rotate the refresh token. Return a new access and refresh token. Reject deleted or non-active users. |
+| `[~]` | `POST` | `/api/v1/auth/password/forgot` | None | Return the same response for unknown accounts. Skip or reject deleted and suspended accounts. Send the reset email. |
+| `[~]` | `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, store the token, and send the confirmation link to the new address. |
+| `[~]` | `POST` | `/api/v1/auth/email/change/confirm` | None | Confirm the change, then send a notice to the old address. |
+| `[~]` | `POST` | `/api/v1/auth/email/verify/request` | Bearer | Store the token and send the verification link to the caller's email. |
+| `[ ]` | `PATCH` | `/api/v1/auth/me` | Bearer | Update `name`, `display_name`, `about`, or `avatar_url`. |
+| `[ ]` | `GET` | `/api/v1/auth/oauth/{provider}/start` | None | Redirect the browser to the provider with state and PKCE. |
+| `[ ]` | `GET` | `/api/v1/auth/oauth/{provider}/callback` | None | Exchange the code, find or create the user, and issue tokens. |
+| `[ ]` | `GET` | `/api/v1/auth/oauth/accounts` | Bearer | List linked providers. |
+| `[ ]` | `GET` | `/api/v1/auth/oauth/{provider}/link/start` | Bearer | Start linking a provider to the current account. |
+| `[ ]` | `DELETE` | `/api/v1/auth/oauth/{provider}` | Bearer | Unlink a provider. Reject when it is the only login method. |
+| `[ ]` | `GET` | `/api/v1/admin/users` | Admin | Search and list users with pagination. |
+| `[ ]` | `GET` | `/api/v1/admin/users/{user_id}` | Admin | Read one user and profile. |
+| `[ ]` | `PATCH` | `/api/v1/admin/users/{user_id}/status` | Admin | Suspend or reactivate an account. |
+| `[ ]` | `DELETE` | `/api/v1/admin/users/{user_id}` | Admin | Soft-delete an account. |
+| `[ ]` | `GET` | `/api/v1/admin/users/{user_id}/sessions` | Admin | List a user's sessions. |
+| `[ ]` | `DELETE` | `/api/v1/admin/users/{user_id}/sessions` | Admin | Revoke all sessions of a user. |
+| `[ ]` | `GET` | `/api/v1/admin/audit-logs` | Admin | List security events such as login, password change, and session revoke. |
+| `[ ]` | `GET` | `/ready` | None | Report database and Redis readiness. |
+| `[ ]` | `GET` | `/metrics` | Internal only | Export service metrics. |
 
-| Method | Path | Auth | Status | Notes |
-|--------|------|------|--------|-------|
-| `GET` | `/health` | None | Done | Liveness probe. |
-| `POST` | `/api/v1/auth/register` | None | Done | Creates user, profile, and session in one transaction. |
-| `POST` | `/api/v1/auth/login` | None | Done | Accepts email or username. Rejects deleted and non-active accounts. Returns access and refresh tokens. |
-| `POST` | `/api/v1/auth/refresh` | None (refresh token body) | Partial | Issues a new access token. Does not rotate the refresh token or recheck account status yet. |
-| `POST` | `/api/v1/auth/logout` | Bearer | Done | Revokes the session in the token `sid`. Idempotent. Access tokens stay valid until `exp`. |
-| `POST` | `/api/v1/auth/logout-all` | Bearer | Done | Revokes every session of the caller, including the current one. |
-| `GET` | `/api/v1/auth/me` | Bearer | Done | Returns the caller's account and profile. |
-| `DELETE` | `/api/v1/auth/me` | Bearer | Done | Requires the current password. Soft-deletes the account, revokes all sessions, and deletes pending tokens. |
-| `GET` | `/api/v1/auth/profile/{profile_id}` | None | Done | Returns only public fields: `name`, `about`, `avatar_url`. |
-| `GET` | `/api/v1/auth/sessions` | Bearer | Done | Lists active sessions, newest first. |
-| `DELETE` | `/api/v1/auth/sessions/{session_id}` | Bearer | Done | Revokes one session owned by the caller. |
-| `POST` | `/api/v1/auth/password/change` | Bearer | Done | Verifies the current password, sets a new one, and revokes other sessions. |
-| `POST` | `/api/v1/auth/password/forgot` | None | Partial | Stores a reset token. Email delivery is missing; unknown accounts get an error; no status or deleted check. |
-| `POST` | `/api/v1/auth/password/reset` | None | Done | Consumes a reset token once, sets the new password, and revokes all sessions. |
-| `POST` | `/api/v1/auth/email/change` | Bearer | Partial | Checks the current password and stores a `change_email` token with the new address. Email delivery is missing. |
-| `POST` | `/api/v1/auth/email/change/confirm` | None | Done | Consumes the token once, sets the new email, marks it verified, and revokes all sessions. No notice to the old address yet. |
-| `POST` | `/api/v1/auth/email/verify/request` | Bearer | Partial | Stores an email verification token. Email delivery is missing; verified accounts get `204` without a new token. |
-| `POST` | `/api/v1/auth/email/verify` | None | Done | Consumes a verification token once and sets `email_verified_at`. |
+## Functions to build
 
-### Existing pieces not wired yet
+| Done | Function | Short details |
+|------|----------|---------------|
+| `[ ]` | `repositories::session::rotate_refresh_token` | Update `refresh_token_hash`, `expires_at`, `last_seen_at`, and `updated_at` for one active session. |
+| `[ ]` | `repositories::profile::update` | Update the caller's profile fields. |
+| `[ ]` | `repositories::user::update_status` | Set a user's status to `active` or `suspended`. |
+| `[ ]` | `repositories::token::delete_expired` | Delete expired and used one-time tokens. |
+| `[ ]` | `repositories::mfa::use_recovery_code` | Consume one matching recovery code hash atomically. |
+| `[ ]` | `services::auth::refresh` | Reject deleted or inactive users. Rotate the token pair and call `rotate_refresh_token`. |
+| `[ ]` | `services::auth::forgot_password` | Return the same response for unknown accounts. Reject inactive or deleted users. Send the email. |
+| `[ ]` | `services::auth::verify_mfa` | Accept a recovery code and consume its stored hash. |
+| `[ ]` | `services::auth::update_me` | Validate and update the caller's profile. |
+| `[ ]` | `services::auth::request_email_verification` | Send the verification token by email. |
+| `[ ]` | `services::auth::change_email` | Send the confirmation link to the new address. |
+| `[ ]` | `services::auth::confirm_change_email` | Send a notice to the old address after the change. |
+| `[ ]` | `services::email::send` | Shared email sender with templates and config for provider, sender address, and public base URL. |
+| `[ ]` | `services::oauth` | Handle provider config, state and PKCE, token exchange, and account link rules. |
+| `[ ]` | `repositories::oauth_account` | Read, create, link, and unlink provider accounts. Fix the `provided_email` column and model name mismatch first. |
+| `[ ]` | `services::admin` | List, inspect, suspend, reactivate, and delete users. List and revoke user sessions. |
+| `[ ]` | `services::audit::record` | Write security events. Never store passwords or raw tokens. |
+| `[ ]` | Rate limit middleware | Redis-backed limits for login, register, refresh, forgot, reset, email verify, and MFA verify. |
+| `[ ]` | Redis client in `AppState` | Connect at startup and expose ping for rate limits, OAuth state, and readiness. |
+| `[ ]` | Contracts and validation | Add request and response types for profile update and new routes. Limit `about` to 500 characters and validate `avatar_url`. |
+| `[ ]` | Cleanup job | Periodically delete expired tokens and sessions. |
 
-- The `tokens` table, `TokenScope` model, scoped-token helpers, and
-  `SCOPED_TOKEN_TTL` config are used by password reset, email verification, and
-  email change.
-- The `oauth_accounts` table and `OauthAccount` model exist. No OAuth flow uses
-  them yet. The migration column is `provided_email`, while the model field is
-  `provider_email`; choose one name before you add the repository.
-- `users.status`, `users.email_verified_at`, and `users.deleted_at` exist. Login
-  checks `status` and `deleted_at`; refresh does not check them yet.
-- `sessions.last_seen_at` exists but is never updated after login or refresh.
-- `REFRESH_JWT_SECRET` is loaded but unused. Refresh tokens are opaque random
-  strings, so remove this setting or document why it is reserved.
-- Test coverage for the routes above is recorded in
-  `tests/auth/service/{auth,session,profile}/TEST_COVERAGE.md`.
+## New features
 
-## 2. Phase 1: Core auth completion
+| Done | Feature | Short details |
+|------|---------|---------------|
+| `[ ]` | Email delivery | Send password reset, email verification, email change, and old-address notice emails. |
+| `[ ]` | Rate limiting | Stop repeated credential and email attempts. Use Redis so limits work across instances. |
+| `[ ]` | OAuth and social login | Let users sign in with Google, Apple, or another provider, and link providers to an existing account. Verify email ownership before linking. Add tests with a fake provider. |
+| `[ ]` | Admin and audit logs | Give admins a separate role or scope. Do not reuse user access tokens as admin tokens. Log login, changes, and revokes. |
+| `[ ]` | Passkey and WebAuthn | Add passkey registration and login endpoints. |
+| `[ ]` | Magic-link login | Send a one-time login link by email. |
+| `[ ]` | Trusted devices | Let users remember a device for MFA and skip the code on later logins. |
+| `[ ]` | Login alerts | Send an email for a login from a new device or location. |
+| `[ ]` | Session cap | Limit active sessions per user and revoke the oldest when the limit is reached. |
+| `[ ]` | Operations | Add structured logs with request id, user id, and session id. Add a cleanup job and an OpenAPI spec if clients need generated code. |
 
-Goal: a user can renew a session, recover a password, verify an email, manage
-their own account, and blocked accounts cannot log in.
+## Current routes
 
-### Endpoints
+These routes exist and are done unless listed under **Routes to build or finish**.
 
-| Method | Path | Auth | Purpose | Status |
-|--------|------|------|---------|--------|
-| `POST` | `/api/v1/auth/refresh` | None (refresh token body) | Rotate the refresh token and issue a new access token. | Partial |
-| `GET` | `/api/v1/auth/me` | Bearer | Return the caller's account and profile. | Done |
-| `PATCH` | `/api/v1/auth/me` | Bearer | Update `name`, `display_name`, `about`, or `avatar_url`. | Missing |
-| `GET` | `/api/v1/auth/profile/{profile_id}` | None | Mount the existing public profile handler. Return only public fields. | Done |
-| `POST` | `/api/v1/auth/logout-all` | Bearer | Revoke every session of the caller. | Done |
-| `POST` | `/api/v1/auth/password/change` | Bearer | Verify the current password, set a new one, and revoke other sessions. | Done |
-| `POST` | `/api/v1/auth/password/forgot` | None | Create a password reset token and send it by email. Always return the same response. | Partial |
-| `POST` | `/api/v1/auth/password/reset` | None | Consume a reset token, set the new password, and revoke all sessions. | Done |
-| `POST` | `/api/v1/auth/email/verify/request` | Bearer | Create an email verification token and send it to the caller's email. | Partial |
-| `POST` | `/api/v1/auth/email/verify` | None | Consume a verification token and set `email_verified_at`. | Done |
+- `GET /api/health` — liveness probe.
+- `POST /api/v1/auth/register` — create user, profile, and session in one transaction.
+- `POST /api/v1/auth/login` — accept email or username. Return tokens, or an MFA challenge when MFA is enabled.
+- `POST /api/v1/auth/logout` — revoke the session in the token's `sid`.
+- `POST /api/v1/auth/logout-all` — revoke every session of the caller.
+- `GET /api/v1/auth/me` — return the caller's account and profile.
+- `DELETE /api/v1/auth/me` — verify the password, soft-delete the account, revoke sessions, and delete pending tokens.
+- `GET /api/v1/auth/profile/{profile_id}` — return public profile fields.
+- `GET /api/v1/auth/sessions` — list active sessions.
+- `DELETE /api/v1/auth/sessions/{session_id}` — revoke one session owned by the caller.
+- `POST /api/v1/auth/password/change` — verify the current password, set a new one, and revoke other sessions.
+- `POST /api/v1/auth/password/reset` — consume a reset token, set the new password, and revoke all sessions.
+- `POST /api/v1/auth/email/verify` — consume a verification token and mark the email verified.
+- `POST /api/v1/auth/mfa/totp/setup` — start TOTP setup and return the secret and URI.
+- `POST /api/v1/auth/mfa/totp/enable` — verify a code, enable MFA, and return recovery codes once.
+- `POST /api/v1/auth/mfa/verify` — consume an MFA challenge and issue tokens. TOTP only for now.
+- `POST /api/v1/auth/mfa/disable` — verify a password or TOTP code, then disable MFA.
+- `POST /api/v1/auth/mfa/recovery-codes` — verify a password or TOTP code, then replace recovery codes.
 
-### Code work
+## Rules for new work
 
-Done services:
-
-- `services::auth::refresh` issues a new access token from a valid refresh token.
-  Rotation is still missing: it must rotate the stored digest and expiry,
-  update `last_seen_at`, and issue a new token pair.
-- `services::auth::me`, `change_password`, `forgot_password`, `reset_password`,
-  `request_email_verification`, `verify_email`, and `services::profile::profile`.
-- `services::session::logout_all`.
-
-Remaining services:
-
-- `update_me` for `PATCH /api/v1/auth/me`.
-
-Done repository functions:
-
-- `repositories::token`: `insert`, `find_by_token_hash`, `use_token` (atomic
-  `UPDATE ... WHERE used_at IS NULL AND expires_at > now()`), `delete_by_id`,
-  and `delete_all_by_user_id`.
-- `repositories::session::revoke_all_active_by_user_id` and
-  `revoke_other_sessions`.
-- `repositories::user::update_password_hash_by_id`, `mark_email_verified`, and
-  `update_email_and_mark_verified`.
-- `repositories::user::soft_delete` sets `deleted_at = now()` and
-  `status = 'deleted'`.
-
-Remaining repository functions:
-
-- `repositories::session::rotate_refresh_token`: update
-  `refresh_token_hash`, `expires_at`, `last_seen_at`, and `updated_at` for one
-  active session.
-- `repositories::user::update_status`.
-- `repositories::profile::update`: update the caller's profile fields.
-- `repositories::token::delete_expired`.
-
-Done helpers and contracts:
-
-- Scoped-token helpers: random token generation and SHA-256 digest. Use
-  `config.scoped_token_ttl()`.
-- Request and response types for refresh, me, profile, password change,
-  password forgot, password reset, and email verify.
-- Validation for new passwords in password change and reset.
-
-Remaining helpers and contracts:
-
-- An email sender service and config for the mail provider, sender address, and
-  public base URL. Password reset and email verification flows cannot work end
-  to end without it.
-- Request and response types for profile update and a generic
-  `MessageResponse`.
-- Validation for profile fields (`about` max 500 characters, valid
-  `avatar_url`).
-
-Fix login and session rules:
-
-- Done: reject login when `status` is not `active` or `deleted_at` is set.
-- Missing: reject refresh when `status` is not `active` or `deleted_at` is set.
-- Done: revoke sessions on password reset and password change.
-- Missing: revoke sessions on account delete; make forgot password return the
-  same response for unknown accounts; reject deleted or suspended accounts in
-  forgot password.
-- Missing: add rate limiting to login, register, refresh, forgot, and reset.
-- Done: tests for implemented endpoints (success, invalid input, expired token,
-  reused token, revoked session, wrong owner). Coverage is listed in
-  `tests/auth/service/{auth,session,profile}/TEST_COVERAGE.md`.
-
-## 3. Phase 2: Account security
-
-Goal: protect accounts with email change, multi-factor authentication, and
-account deletion.
-
-### Endpoints
-
-| Method | Path | Auth | Purpose | Status |
-|--------|------|------|---------|--------|
-| `DELETE` | `/api/v1/auth/me` | Bearer | Verify the password, soft-delete the account, set `status = 'deleted'`, revoke all sessions, and delete pending tokens. | Done |
-| `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, create an email change token, and send it to the new address. | Partial |
-| `POST` | `/api/v1/auth/email/change/confirm` | None | Consume the token, update the email, and mark it verified. | Done |
-| `POST` | `/api/v1/auth/mfa/totp/setup` | Bearer | Start TOTP setup and return the secret and otpauth URI. | Done |
-| `POST` | `/api/v1/auth/mfa/totp/enable` | Bearer | Verify a code, enable MFA, and return recovery codes once. | Done |
-| `POST` | `/api/v1/auth/mfa/verify` | None (challenge token) | Finish login when MFA is enabled and issue tokens. | Done |
-| `POST` | `/api/v1/auth/mfa/disable` | Bearer | Verify password or code, then disable MFA. | Done |
-| `POST` | `/api/v1/auth/mfa/recovery-codes` | Bearer | Regenerate recovery codes after password or code verification. | Done |
-
-### Code work
-
-- Done: `services::auth::change_email` and `confirm_change_email`,
-  `repositories::user::update_email_and_mark_verified`, the `change_email`
-  token scope, contracts, handlers, routes, and tests. The confirm step revokes
-  all sessions in the same transaction.
-- Done: `services::auth::delete_me` for `DELETE /api/v1/auth/me`,
-  `repositories::user::soft_delete`, contracts, handler, route, and tests. It
-  checks the current password, revokes all sessions, and deletes pending tokens
-  in one transaction.
-- Missing: send the confirmation link to the new address, and send a notice to
-  the old address after the change.
-- Done: `mfa_settings` table in the initial schema (TOTP secret, enabled
-  flag, recovery code hashes), `repositories::mfa`, `utils::totp`,
-  `services::auth::setup_totp` and `enable_totp`, contracts, handlers, routes,
-  and tests.
-- Done: login returns an MFA challenge when MFA is enabled; `services::auth::verify_mfa`, the `mfa_challenge` token scope, contracts, handler, route, and tests consume the challenge and issue tokens after a valid code.
-- Done: `services::auth::disable_mfa` and `recovery_codes`,
-  `repositories::mfa::delete_by_user_id` and `replace_recovery_codes`,
-  contracts, handlers, routes, and tests. Both accept a password or a TOTP
-  code.
-- Missing: accept recovery codes in `mfa/verify` so they work when the
-  authenticator is unavailable.
-
-## 4. Phase 3: OAuth and social login
-
-Goal: users can log in with Google, Apple, or another provider, and can link
-providers to an existing account.
-
-### Endpoints
-
-| Method | Path | Auth | Purpose | Status |
-|--------|------|------|---------|--------|
-| `GET` | `/api/v1/auth/oauth/{provider}/start` | None | Redirect the browser to the provider with state and PKCE. | Missing |
-| `GET` | `/api/v1/auth/oauth/{provider}/callback` | None | Exchange the code, find or create the user, and issue tokens. | Missing |
-| `GET` | `/api/v1/auth/oauth/accounts` | Bearer | List linked providers. | Missing |
-| `GET` | `/api/v1/auth/oauth/{provider}/link/start` | Bearer | Start linking a provider to the current account. | Missing |
-| `DELETE` | `/api/v1/auth/oauth/{provider}` | Bearer | Unlink a provider. Reject when it is the only login method. | Missing |
-
-### Code work
-
-- Fix the `oauth_accounts` column and model name mismatch.
-- Add `repositories::oauth_account` and `services::oauth`.
-- Add provider client ids, secrets, redirect URIs, and state storage (Redis).
-- Verify email ownership rules when creating or linking an account. Do not link
-  a provider to an existing account by email alone without proof.
-- Add tests with a fake provider.
-
-## 5. Phase 4: Operations and admin
-
-Goal: run the service safely and let an admin manage accounts.
-
-### Endpoints
-
-| Method | Path | Auth | Purpose | Status |
-|--------|------|------|---------|--------|
-| `GET` | `/ready` | None | Report database and Redis readiness. | Missing |
-| `GET` | `/metrics` | Internal only | Export metrics if the deployment uses them. | Missing |
-| `GET` | `/api/v1/admin/users` | Admin | Search and list users with pagination. | Missing |
-| `GET` | `/api/v1/admin/users/{user_id}` | Admin | Read one user and profile. | Missing |
-| `PATCH` | `/api/v1/admin/users/{user_id}/status` | Admin | Suspend or reactivate an account. | Missing |
-| `DELETE` | `/api/v1/admin/users/{user_id}` | Admin | Delete an account. Prefer soft delete. | Missing |
-| `GET` | `/api/v1/admin/users/{user_id}/sessions` | Admin | List a user's sessions. | Missing |
-| `DELETE` | `/api/v1/admin/users/{user_id}/sessions` | Admin | Revoke all sessions of a user. | Missing |
-| `GET` | `/api/v1/admin/audit-logs` | Admin | List security events such as login, password change, and revoke. | Missing |
-
-Admin endpoints are optional. Add them only when an admin UI or operator flow
-exists. They need a separate role or scope check. Do not reuse user access
-tokens as admin tokens.
-
-### Code work
-
-- Rate limit middleware backed by Redis for login, register, forgot, reset,
-  refresh, and token verification. Add the Redis client to `AppState` and turn
-  on the commented Redis config.
-- Audit log table and service. Never store passwords or raw tokens.
-- Cleanup job for expired tokens and sessions. Deletion endpoints can reuse
-  `repositories::token::delete_expired`.
-- OpenAPI spec, if clients need generated code.
-- Structured logs with request id, user id, and session id; never log secrets.
-
-## 6. Later ideas
-
-These are optional and lower priority than the phases above:
-
-- Passkey/WebAuthn login and registration endpoints.
-- Magic-link login.
-- Trusted devices and "remember this device" for MFA.
-- Login alerts by email.
-- Max active sessions per user.
-
-## 7. Security rules for every new endpoint
-
-- Return the same response for unknown email and wrong password. Do the same
-  for forgot password, so attackers cannot enumerate accounts.
-- Store only digests of refresh tokens and scoped tokens.
-- Use scoped tokens once. Consume them with one atomic database statement.
-- Reject expired, used, and wrong-scope tokens.
-- Revoke sessions on password change, password reset, email change, and account
-  delete.
-- Validate all input in the contracts crate before the service runs.
+- Validate all input in `contracts` before the service runs.
+- Follow the layers: contracts → handlers → services → repositories → models. Keep SQL in repositories.
+- Store only digests of refresh and one-time tokens. Consume one-time tokens with one atomic statement.
+- Reject deleted and suspended accounts on every credential check.
+- Revoke sessions on password change, password reset, email change, and account delete.
+- Return the same response for unknown accounts and wrong credentials where possible.
+- Never log passwords, secrets, or raw tokens.
 - Rate limit endpoints that accept credentials or email addresses.
-- If a browser stores the refresh token, use `HttpOnly`, `Secure`, and
-  `SameSite` cookies, and add CSRF protection.
+- Update `TEST_COVERAGE.md` and mark the item done here after tests pass.
