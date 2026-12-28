@@ -10,6 +10,7 @@
 
 use common::error::api::ApiError;
 
+pub mod mfa;
 pub mod profile;
 pub mod session;
 pub mod user;

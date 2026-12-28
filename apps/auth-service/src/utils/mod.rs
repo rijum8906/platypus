@@ -8,3 +8,4 @@ pub mod password;
 pub mod queries;
 
 pub mod token;
+pub mod totp;

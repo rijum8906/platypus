@@ -30,6 +30,10 @@ pub fn api_v1_auth(state: AppState) -> Router<AppState> {
             post(handlers::auth::request_email_verification),
         )
         .route("/email/change", post(handlers::auth::change_email))
+        .route("/mfa/totp/setup", post(handlers::auth::setup_totp))
+        .route("/mfa/totp/enable", post(handlers::auth::enable_totp))
+        .route("/mfa/disable", post(handlers::auth::disable_mfa))
+        .route("/mfa/recovery-codes", post(handlers::auth::recovery_codes))
         .route_layer(middleware::from_fn_with_state(
             state,
             middlewares::auth::require_auth,
@@ -42,6 +46,7 @@ pub fn api_v1_auth(state: AppState) -> Router<AppState> {
         .route("/password/forgot", post(handlers::auth::forgot_password))
         .route("/password/reset", post(handlers::auth::reset_password))
         .route("/email/verify", post(handlers::auth::verify_email))
+        .route("/mfa/verify", post(handlers::auth::verify_mfa))
         .route(
             "/email/change/confirm",
             post(handlers::auth::confirm_change_email),

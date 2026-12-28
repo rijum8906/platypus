@@ -151,11 +151,11 @@ account deletion.
 | `DELETE` | `/api/v1/auth/me` | Bearer | Verify the password, soft-delete the account, set `status = 'deleted'`, revoke all sessions, and delete pending tokens. | Done |
 | `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, create an email change token, and send it to the new address. | Partial |
 | `POST` | `/api/v1/auth/email/change/confirm` | None | Consume the token, update the email, and mark it verified. | Done |
-| `POST` | `/api/v1/auth/mfa/totp/setup` | Bearer | Start TOTP setup and return the secret and otpauth URI. | Missing |
-| `POST` | `/api/v1/auth/mfa/totp/enable` | Bearer | Verify a code, enable MFA, and return recovery codes once. | Missing |
-| `POST` | `/api/v1/auth/mfa/verify` | None (challenge token) | Finish login when MFA is enabled and issue tokens. | Missing |
-| `POST` | `/api/v1/auth/mfa/disable` | Bearer | Verify password or code, then disable MFA. | Missing |
-| `POST` | `/api/v1/auth/mfa/recovery-codes` | Bearer | Regenerate recovery codes after password or code verification. | Missing |
+| `POST` | `/api/v1/auth/mfa/totp/setup` | Bearer | Start TOTP setup and return the secret and otpauth URI. | Done |
+| `POST` | `/api/v1/auth/mfa/totp/enable` | Bearer | Verify a code, enable MFA, and return recovery codes once. | Done |
+| `POST` | `/api/v1/auth/mfa/verify` | None (challenge token) | Finish login when MFA is enabled and issue tokens. | Done |
+| `POST` | `/api/v1/auth/mfa/disable` | Bearer | Verify password or code, then disable MFA. | Done |
+| `POST` | `/api/v1/auth/mfa/recovery-codes` | Bearer | Regenerate recovery codes after password or code verification. | Done |
 
 ### Code work
 
@@ -169,13 +169,17 @@ account deletion.
   in one transaction.
 - Missing: send the confirmation link to the new address, and send a notice to
   the old address after the change.
-- Add a migration for MFA settings (TOTP secret, enabled flag, recovery code
-  hashes).
-- Login response needs a mode: when MFA is enabled, return a short-lived MFA
-  challenge token instead of access and refresh tokens. Do not issue full
-  tokens until `mfa/verify` succeeds.
-- Add services, repositories, contracts, and tests for every MFA endpoint
-  above.
+- Done: `mfa_settings` table in the initial schema (TOTP secret, enabled
+  flag, recovery code hashes), `repositories::mfa`, `utils::totp`,
+  `services::auth::setup_totp` and `enable_totp`, contracts, handlers, routes,
+  and tests.
+- Done: login returns an MFA challenge when MFA is enabled; `services::auth::verify_mfa`, the `mfa_challenge` token scope, contracts, handler, route, and tests consume the challenge and issue tokens after a valid code.
+- Done: `services::auth::disable_mfa` and `recovery_codes`,
+  `repositories::mfa::delete_by_user_id` and `replace_recovery_codes`,
+  contracts, handlers, routes, and tests. Both accept a password or a TOTP
+  code.
+- Missing: accept recovery codes in `mfa/verify` so they work when the
+  authenticator is unavailable.
 
 ## 4. Phase 3: OAuth and social login
 

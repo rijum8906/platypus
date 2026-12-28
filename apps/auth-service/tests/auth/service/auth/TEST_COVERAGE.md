@@ -1,8 +1,8 @@
 # Auth service test coverage
 
-Source: `apps/auth-service/src/services/auth/mod.rs`
+Source: `apps/auth-service/src/services/auth/`
 
-Functions covered: `register`, `login`, `refresh`, `me`, `delete_me`, `change_password`, `forgot_password`, `reset_password`, `change_email`, `confirm_change_email`, `request_email_verification`, `verify_email`.
+Functions covered: `register`, `login`, `refresh`, `me`, `delete_me`, `setup_totp`, `enable_totp`, `verify_mfa`, `disable_mfa`, `recovery_codes`, `change_password`, `forgot_password`, `reset_password`, `change_email`, `confirm_change_email`, `request_email_verification`, `verify_email`.
 
 ## `services::auth::register` — `POST /api/v1/auth/register`
 
@@ -66,6 +66,79 @@ File: `delete_me.rs`
 - `delete_me_rejects_an_already_deleted_user` : A user already marked deleted returns `InvalidAuth`.
 - `delete_me_rolls_back_when_token_delete_fails` : A trigger makes token deletion fail; returns `Internal`, the soft delete rolls back, sessions stay active, and tokens stay stored.
 - `delete_me_returns_internal_when_soft_delete_affects_no_rows` : A trigger skips the soft-delete update so it affects 0 rows; returns `Internal` and sessions and tokens stay unchanged.
+
+## `services::auth::setup_totp` — `POST /api/v1/auth/mfa/totp/setup`
+
+File: `setup_totp.rs`
+
+- `setup_totp_stores_a_pending_secret_and_returns_uri` : Generates a 32-character base32 secret, stores it with `enabled = false`, and returns an `otpauth://` URI that contains the secret and issuer.
+- `setup_totp_replaces_an_old_pending_secret` : A second setup replaces the pending secret and keeps MFA disabled.
+- `setup_totp_rejects_when_mfa_is_already_enabled` : An enabled MFA row returns `Conflict`.
+- `setup_totp_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth`.
+- `setup_totp_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+- `setup_totp_rejects_a_malformed_subject` : Non-UUID `sub` returns `InvalidAuth`.
+
+## `services::auth::enable_totp` — `POST /api/v1/auth/mfa/totp/enable`
+
+File: `enable_totp.rs`
+
+- `enable_totp_enables_mfa_and_returns_hashed_recovery_codes` : A current TOTP code enables MFA, returns eight unique recovery codes, and stores only their SHA-256 digests.
+- `enable_totp_rejects_a_wrong_code_and_keeps_mfa_disabled` : Wrong code returns `InvalidAuth` and leaves `enabled = false`.
+- `enable_totp_rejects_when_setup_was_not_started` : No pending MFA row returns `BadRequest`.
+- `enable_totp_rejects_when_already_enabled` : An enabled MFA row returns `Conflict`.
+- `enable_totp_rejects_a_malformed_code` : Empty, short, long, and non-digit codes fail validation.
+- `enable_totp_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth`.
+- `enable_totp_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+
+> Note: TOTP code generation and verification are unit-tested in `src/utils/totp.rs` against RFC 6238 vectors.
+
+## `services::auth::verify_mfa` — `POST /api/v1/auth/mfa/verify`
+
+File: `verify_mfa.rs`
+
+- `verify_mfa_returns_tokens_and_consumes_the_challenge` : Login with MFA enabled returns a challenge and creates no session; verify with a valid TOTP code returns tokens, creates one session, marks the challenge used, and rejects reuse.
+- `verify_mfa_rejects_a_wrong_code_without_consuming_the_challenge` : Wrong code returns `InvalidAuth`, leaves the challenge unused, and creates no session; retrying with the right code succeeds.
+- `verify_mfa_rejects_an_expired_token_row` : The JWT is still valid, but the stored row's `expires_at` is in the past; returns `InvalidAuth` and creates no session.
+- `verify_mfa_rejects_a_token_with_the_wrong_row_scope` : A `mfa_challenge` JWT with a `password_reset` row returns `InvalidAuth`.
+- `verify_mfa_rejects_a_jwt_scope_that_differs_from_the_row` : The JWT claim says `password_reset` while the row says `mfa_challenge`; returns `InvalidAuth`.
+- `verify_mfa_rejects_a_token_for_another_user` : A token signed for Alice with a row stored for Bob returns `InvalidAuth`.
+- `verify_mfa_rejects_a_malformed_token` : A non-JWT token returns `InvalidAuth`.
+- `verify_mfa_rejects_missing_or_malformed_fields` : Empty `mfa_token` and a short `code` fail validation with both fields.
+- `verify_mfa_rejects_when_mfa_is_not_enabled` : A challenge token for a user without enabled MFA returns `InvalidAuth`.
+- `verify_mfa_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth`.
+
+> Note: login with enabled MFA returns `LoginResponse::MfaRequired`; the normal-token tests in `login.rs` cover the non-MFA path. Recovery-code login is not implemented yet.
+
+## `services::auth::disable_mfa` — `POST /api/v1/auth/mfa/disable`
+
+File: `disable_mfa.rs`
+
+- `disable_mfa_with_password_deletes_settings_and_allows_normal_login` : Correct password deletes the `mfa_settings` row, and the next login returns tokens directly instead of a challenge.
+- `disable_mfa_with_code_deletes_settings` : A current TOTP code also deletes the settings row.
+- `disable_mfa_rejects_a_wrong_password` : Wrong password returns `InvalidAuth` and keeps the settings row.
+- `disable_mfa_rejects_a_wrong_code` : Wrong TOTP code returns `InvalidAuth` and keeps MFA enabled.
+- `disable_mfa_rejects_missing_or_ambiguous_credentials` : Neither or both of password and code fail validation.
+- `disable_mfa_rejects_when_mfa_is_not_setup` : No MFA settings row returns `BadRequest`.
+- `disable_mfa_rejects_when_mfa_setup_is_not_enabled` : A pending row returns `BadRequest` and stays stored.
+- `disable_mfa_rejects_a_malformed_subject` : Non-UUID `sub` returns `InvalidAuth`.
+- `disable_mfa_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+- `disable_mfa_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth`.
+
+## `services::auth::recovery_codes` — `POST /api/v1/auth/mfa/recovery-codes`
+
+File: `recovery_codes.rs`
+
+- `recovery_codes_with_password_returns_new_codes_and_replaces_old_hashes` : Correct password returns eight unique codes, replaces the old hashes, stores only SHA-256 hashes, and keeps MFA enabled.
+- `recovery_codes_with_totp_code_replaces_hashes` : A current TOTP code also returns eight new codes and replaces the stored hashes.
+- `recovery_codes_rejects_a_wrong_password` : Wrong password returns `InvalidAuth` and leaves the hashes unchanged.
+- `recovery_codes_rejects_a_wrong_code` : Wrong TOTP code returns `InvalidAuth` and leaves the hashes unchanged.
+- `recovery_codes_rejects_missing_or_ambiguous_credentials` : Neither or both of password and code fail validation.
+- `recovery_codes_rejects_invalid_field_shapes` : Empty password and a short code fail validation.
+- `recovery_codes_rejects_when_mfa_is_not_setup` : No MFA settings row returns `BadRequest`.
+- `recovery_codes_rejects_when_mfa_setup_is_not_enabled` : A pending row returns `BadRequest` and keeps its hashes.
+- `recovery_codes_rejects_a_malformed_subject` : Non-UUID `sub` returns `InvalidAuth`.
+- `recovery_codes_rejects_an_unknown_user` : A valid id with no user row returns `TokenInvalid`.
+- `recovery_codes_rejects_a_deleted_user` : A soft-deleted user returns `InvalidAuth`.
 
 ## `services::auth::change_password` — `POST /api/v1/auth/password/change`
 

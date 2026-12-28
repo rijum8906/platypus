@@ -82,7 +82,7 @@ CREATE TABLE tokens
     id         uuid PRIMARY KEY     DEFAULT gen_random_uuid(),
     user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     scope      TEXT        NOT NULL
-        CHECK (scope IN ('email_verification', 'password_reset', 'change_email')),
+        CHECK (scope IN ('email_verification', 'password_reset', 'change_email', 'mfa_challenge')),
     token_hash TEXT        NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL,
     used_at    timestamptz,
@@ -105,6 +105,16 @@ CREATE TABLE oauth_accounts
 
 CREATE INDEX oauth_accounts_user_idx ON oauth_accounts (user_id);
 
+CREATE TABLE mfa_settings
+(
+    user_id              uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    totp_secret          TEXT        NOT NULL,
+    enabled              BOOLEAN     NOT NULL DEFAULT false,
+    recovery_code_hashes TEXT[]      NOT NULL DEFAULT '{}',
+    created_at           timestamptz NOT NULL DEFAULT now(),
+    updated_at           timestamptz NOT NULL DEFAULT now()
+);
+
 -- updated_at triggers
 CREATE TRIGGER users_set_updated_at
     BEFORE UPDATE
@@ -119,5 +129,10 @@ EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER sessions_set_updated_at
     BEFORE UPDATE
     ON sessions
+    FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER mfa_settings_set_updated_at
+    BEFORE UPDATE
+    ON mfa_settings
     FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();

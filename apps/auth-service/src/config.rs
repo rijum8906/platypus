@@ -116,7 +116,6 @@ impl Config {
     }
 }
 
-
 /// Host used when `HOST` is not set.
 fn default_host() -> String {
     "0.0.0.0".to_string()
@@ -140,4 +139,36 @@ fn default_scoped_token_ttl() -> u64 {
 /// SSL mode used when `PG_SSLMODE` is not set.
 fn default_ssl_mode() -> String {
     "disable".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> Config {
+        Config {
+            host: "localhost".into(),
+            port: 3000,
+            pg_host: "localhost".into(),
+            pg_port: 5432,
+            pg_user: "postgres".into(),
+            pg_pass: "postgres".into(),
+            pg_db: "postgres".into(),
+            pg_sslmode: "disable".to_string(),
+            access_jwt_secret: "secret".into(),
+            scoped_jwt_secret: "secret".into(),
+            access_token_ttl: 300,
+            scoped_token_ttl: 300,
+            refresh_token_ttl: 30000,
+        }
+    }
+
+    #[test]
+    fn pg_conn_url() {
+        let cfg = config();
+        assert_eq!(
+            cfg.pg_conn_url(),
+            "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
+        );
+    }
 }

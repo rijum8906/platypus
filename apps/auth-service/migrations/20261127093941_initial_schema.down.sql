@@ -1,5 +1,6 @@
 -- Add down migration script here
 
+DROP TABLE mfa_settings;
 DROP TABLE profiles;
 DROP TABLE sessions;
 DROP TABLE tokens;

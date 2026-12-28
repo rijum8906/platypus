@@ -123,6 +123,38 @@ pub struct AuthResponse {
     pub refresh_token: TokenResponse,
 }
 
+/// Response for `POST /api/v1/auth/login`.
+///
+/// A normal login returns [`LoginResponse::Auth`] with the token pair. When MFA
+/// is enabled, it returns [`LoginResponse::MfaRequired`] with a short-lived
+/// challenge token instead. Both variants serialize as flat JSON objects.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LoginResponse {
+    Auth(AuthResponse),
+    MfaRequired(MfaChallengeResponse),
+}
+
+/// Response when login needs a second factor before issuing tokens.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MfaChallengeResponse {
+    /// Always true; tells the client to ask for an MFA code.
+    pub mfa_required: bool,
+    /// Short-lived token to send with `POST /api/v1/auth/mfa/verify`.
+    pub mfa_token: String,
+}
+
+/// Body for `POST /api/v1/auth/mfa/verify`.
+#[derive(Debug, Deserialize, Validate)]
+pub struct VerifyMfaRequest {
+    /// Challenge token returned by login.
+    #[validate(length(min = 1, max = 4096))]
+    pub mfa_token: String,
+    /// Six-digit code from the authenticator app.
+    #[validate(custom(function = "validate_totp_code"))]
+    pub code: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TokenResponse {
     pub value: String,
@@ -292,6 +324,118 @@ impl std::fmt::Debug for DeleteAccountRequest {
     }
 }
 
+/// Response for `POST /api/v1/auth/mfa/totp/setup`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SetupTotpResponse {
+    /// Base32 TOTP secret for the authenticator app.
+    pub secret: String,
+    /// `otpauth://` URI that authenticator apps can scan as a QR code.
+    pub otpauth_uri: String,
+}
+
+/// Body for `POST /api/v1/auth/mfa/totp/enable`.
+#[derive(Debug, Deserialize, Validate)]
+pub struct EnableTotpRequest {
+    /// Six-digit code from the authenticator app.
+    #[validate(custom(function = "validate_totp_code"))]
+    pub code: String,
+}
+
+/// Checks that a TOTP code is exactly six ASCII digits.
+fn validate_totp_code(code: &str) -> Result<(), ValidationError> {
+    if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
+        Ok(())
+    } else {
+        let mut e = ValidationError::new("invalid_totp_code");
+        e.message = Some("code must be 6 digits".into());
+        Err(e)
+    }
+}
+
+/// Response for `POST /api/v1/auth/mfa/totp/enable` and
+/// `POST /api/v1/auth/mfa/recovery-codes`.
+///
+/// The recovery codes are shown once. Only their digests are stored.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EnableTotpResponse {
+    pub recovery_codes: Vec<String>,
+}
+
+/// Response for `POST /api/v1/auth/mfa/recovery-codes`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RecoveryCodesResponse {
+    pub recovery_codes: Vec<String>,
+}
+
+/// Checks that exactly one of password and code is present.
+fn validate_mfa_credential(
+    password: Option<&str>,
+    code: Option<&str>,
+) -> Result<(), ValidationError> {
+    match (password, code) {
+        (Some(_), Some(_)) => {
+            let mut e = ValidationError::new("ambiguous_credential");
+            e.message = Some("provide either password or code, not both".into());
+            Err(e)
+        }
+        (None, None) => {
+            let mut e = ValidationError::new("missing_credential");
+            e.message = Some("either password or code must be provided".into());
+            Err(e)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Body for `POST /api/v1/auth/mfa/disable`.
+#[derive(Deserialize, Validate)]
+#[validate(schema(function = "validate_disable_mfa_request"))]
+pub struct DisableMfaRequest {
+    /// Current password, as an alternative to a TOTP code.
+    #[validate(length(min = 1, max = 128))]
+    pub password: Option<String>,
+    /// Six-digit code from the authenticator app, as an alternative to password.
+    #[validate(custom(function = "validate_totp_code"))]
+    pub code: Option<String>,
+}
+
+fn validate_disable_mfa_request(req: &DisableMfaRequest) -> Result<(), ValidationError> {
+    validate_mfa_credential(req.password.as_deref(), req.code.as_deref())
+}
+
+impl std::fmt::Debug for DisableMfaRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DisableMfaRequest")
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("code", &self.code)
+            .finish()
+    }
+}
+
+/// Body for `POST /api/v1/auth/mfa/recovery-codes`.
+#[derive(Deserialize, Validate)]
+#[validate(schema(function = "validate_recovery_codes_request"))]
+pub struct RecoveryCodesRequest {
+    /// Current password, as an alternative to a TOTP code.
+    #[validate(length(min = 1, max = 128))]
+    pub password: Option<String>,
+    /// Six-digit code from the authenticator app, as an alternative to password.
+    #[validate(custom(function = "validate_totp_code"))]
+    pub code: Option<String>,
+}
+
+fn validate_recovery_codes_request(req: &RecoveryCodesRequest) -> Result<(), ValidationError> {
+    validate_mfa_credential(req.password.as_deref(), req.code.as_deref())
+}
+
+impl std::fmt::Debug for RecoveryCodesRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecoveryCodesRequest")
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .field("code", &self.code)
+            .finish()
+    }
+}
 
 #[cfg(test)]
 mod test {

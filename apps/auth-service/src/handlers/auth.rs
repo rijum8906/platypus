@@ -16,9 +16,10 @@ use axum::{
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
     AuthResponse, ChangeEmailConfirmRequest, ChangeEmailRequest, DeleteAccountRequest,
-    EmailVerifyRequest, ForgotPasswordRequest, LoginRequest, MeResponse,
-    PasswordChangeRequest, PasswordResetRequest, RefreshRequest, RefreshResponse,
-    RegisterRequest, SessionResponse,
+    DisableMfaRequest, EmailVerifyRequest, EnableTotpRequest, EnableTotpResponse,
+    ForgotPasswordRequest, LoginRequest, LoginResponse, MeResponse, PasswordChangeRequest,
+    PasswordResetRequest, RecoveryCodesRequest, RecoveryCodesResponse, RefreshRequest,
+    RefreshResponse, RegisterRequest, SessionResponse, SetupTotpResponse, VerifyMfaRequest,
 };
 use contracts::auth_service::profile::ProfileResponse;
 use contracts::auth_service::session::LogoutAllResponse;
@@ -49,7 +50,8 @@ pub async fn register(
 /// `POST /api/v1/auth/login`
 ///
 /// Exchanges an email and password for an access token plus a rotating refresh
-/// token. A wrong password and an unknown email deliberately return the same
+/// token. When MFA is enabled, returns an MFA challenge token instead.
+/// A wrong password and an unknown email deliberately return the same
 /// `invalid_credentials` error so the endpoint cannot be used to enumerate
 /// registered addresses.
 ///
@@ -63,7 +65,7 @@ pub async fn login(
     State(state): State<AppState>,
     ctx: RequestContext,
     Json(req): Json<LoginRequest>,
-) -> ApiResult<Json<AuthResponse>> {
+) -> ApiResult<Json<LoginResponse>> {
     let resp = services::auth::login(&state.db, state.config, req, ctx).await?;
     Ok(Json(resp))
 }
@@ -355,6 +357,124 @@ pub async fn verify_email(
 ) -> ApiResult<StatusCode> {
     services::auth::verify_email(&state.db, state.config, req).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/mfa/totp/setup`
+///
+/// Starts TOTP setup for the authenticated caller and returns a secret and its
+/// `otpauth://` URI. MFA stays disabled until the setup is confirmed.
+///
+/// # Errors
+///
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::InvalidAuth`]) when the account is deleted or not
+///   active.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `409` ([`ApiError::Conflict`]) when MFA is already enabled.
+/// - `500` when the lookup or upsert fails.
+pub async fn setup_totp(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+) -> ApiResult<Json<SetupTotpResponse>> {
+    Ok(Json(
+        services::auth::setup_totp(&state.db, claims).await?,
+    ))
+}
+
+/// `POST /api/v1/auth/mfa/totp/enable`
+///
+/// Verifies a six-digit TOTP code, enables MFA for the authenticated caller,
+/// and returns eight recovery codes once.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the code is not six digits.
+/// - `400` ([`ApiError::BadRequest`]) when setup has not been started.
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::InvalidAuth`]) when the account is deleted, not active,
+///   or the code does not match.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `409` ([`ApiError::Conflict`]) when MFA is already enabled.
+/// - `500` when the lookup or update fails.
+pub async fn enable_totp(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<EnableTotpRequest>,
+) -> ApiResult<Json<EnableTotpResponse>> {
+    Ok(Json(
+        services::auth::enable_totp(&state.db, claims, req).await?,
+    ))
+}
+
+/// `POST /api/v1/auth/mfa/verify`
+///
+/// Verifies a TOTP code with the MFA challenge token from login. On success,
+/// consumes the challenge and returns access and refresh tokens.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when the token is empty or the code is
+///   not six digits.
+/// - `401` when the token is expired, unknown, has the wrong scope, belongs to
+///   another user, or was already used; or when the code is wrong.
+/// - `500` when the transaction or token issue fails.
+pub async fn verify_mfa(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Json(req): Json<VerifyMfaRequest>,
+) -> ApiResult<Json<AuthResponse>> {
+    Ok(Json(
+        services::auth::verify_mfa(&state.db, state.config, req, ctx).await?,
+    ))
+}
+
+/// `POST /api/v1/auth/mfa/disable`
+///
+/// Verifies the caller's password or a TOTP code, then disables MFA. Replies
+/// `204 No Content`.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when neither or both of password and
+///   code are given, or a field has the wrong shape.
+/// - `400` ([`ApiError::BadRequest`]) when MFA is not set up or not enabled.
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::InvalidAuth`]) when the account is deleted or not
+///   active, or the password or code is wrong.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the delete fails or affects no rows.
+pub async fn disable_mfa(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<DisableMfaRequest>,
+) -> ApiResult<StatusCode> {
+    services::auth::disable_mfa(&state.db, claims, req).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/auth/mfa/recovery-codes`
+///
+/// Verifies the caller's password or a TOTP code, then replaces the recovery
+/// codes. Returns eight new codes once.
+///
+/// # Errors
+///
+/// - `400` ([`ApiError::Validation`]) when neither or both of password and
+///   code are given, or a field has the wrong shape.
+/// - `400` ([`ApiError::BadRequest`]) when MFA is not set up or not enabled.
+/// - `401` when the bearer token is missing, invalid, or expired.
+/// - `401` ([`ApiError::InvalidAuth`]) when the account is deleted or not
+///   active, or the password or code is wrong.
+/// - `401` ([`ApiError::TokenInvalid`]) when the user no longer exists.
+/// - `500` when the update fails or affects no rows.
+pub async fn recovery_codes(
+    State(state): State<AppState>,
+    claims: AccessClaims,
+    Json(req): Json<RecoveryCodesRequest>,
+) -> ApiResult<Json<RecoveryCodesResponse>> {
+    Ok(Json(
+        services::auth::recovery_codes(&state.db, claims, req).await?,
+    ))
 }
 
 /// `GET /api/v1/auth/profile/{profile_id}`

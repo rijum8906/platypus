@@ -2,11 +2,19 @@
 
 use auth_service::services::auth;
 use common::error::api::ApiError;
-use contracts::auth_service::auth::{LoginRequest, TokenKind};
+use contracts::auth_service::auth::{AuthResponse, LoginRequest, LoginResponse, TokenKind};
 
 use sqlx::PgPool;
 
 use crate::common::{seed_user, test_config, test_context};
+
+/// Gets the token pair from a normal login response.
+fn auth_tokens(resp: LoginResponse) -> AuthResponse {
+    match resp {
+        LoginResponse::Auth(auth) => auth,
+        other => panic!("expected tokens, got {other:?}"),
+    }
+}
 
 // ============================================================
 // services::auth::login — POST /api/v1/auth/login
@@ -17,18 +25,20 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
     let uid = seed_user(&pool, "alice@example.com", "hunter2").await;
     let cfg = test_config();
 
-    let resp = auth::login(
-        &pool,
-        cfg,
-        LoginRequest {
-            username: None,
-            email: Some("alice@example.com".to_string()),
-            password: "hunter2".into(),
-        },
-        test_context(),
-    )
-    .await
-    .expect("login should succeed");
+    let resp = auth_tokens(
+        auth::login(
+            &pool,
+            cfg,
+            LoginRequest {
+                username: None,
+                email: Some("alice@example.com".to_string()),
+                password: "hunter2".into(),
+            },
+            test_context(),
+        )
+        .await
+        .expect("login should succeed"),
+    );
 
     assert!(!resp.access_token.value.is_empty());
     assert!(!resp.refresh_token.value.is_empty());
@@ -47,18 +57,20 @@ async fn login_succeeds_with_valid_credentials(pool: PgPool) {
 async fn login_succeeds_with_username(pool: PgPool) {
     let uid = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let resp = auth::login(
-        &pool,
-        test_config(),
-        LoginRequest {
-            username: Some("alice".to_string()),
-            email: None,
-            password: "Hunter2!".into(),
-        },
-        test_context(),
-    )
-    .await
-    .expect("login with username should succeed");
+    let resp = auth_tokens(
+        auth::login(
+            &pool,
+            test_config(),
+            LoginRequest {
+                username: Some("alice".to_string()),
+                email: None,
+                password: "Hunter2!".into(),
+            },
+            test_context(),
+        )
+        .await
+        .expect("login with username should succeed"),
+    );
 
     assert!(!resp.access_token.value.is_empty());
     assert_eq!(resp.access_token.kind, TokenKind::Bearer);

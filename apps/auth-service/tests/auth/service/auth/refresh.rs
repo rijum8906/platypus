@@ -3,7 +3,7 @@
 use auth_service::middlewares::auth::AccessClaims;
 use auth_service::services::auth;
 use common::error::api::ApiError;
-use contracts::auth_service::auth::{LoginRequest, RefreshRequest};
+use contracts::auth_service::auth::{LoginRequest, LoginResponse, RefreshRequest};
 use jsonwebtoken::{DecodingKey, Validation, decode};
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use crate::common::{seed_user, test_config, test_context};
 async fn seed_login(pool: &PgPool, email: &str) -> (Uuid, Uuid, String) {
     let user_id = seed_user(pool, email, "Hunter2!").await;
 
-    let resp = auth::login(
+    let resp = match auth::login(
         pool,
         test_config(),
         LoginRequest {
@@ -26,7 +26,11 @@ async fn seed_login(pool: &PgPool, email: &str) -> (Uuid, Uuid, String) {
         test_context(),
     )
     .await
-    .expect("login should succeed");
+    .expect("login should succeed")
+    {
+        LoginResponse::Auth(auth) => auth,
+        other => panic!("expected tokens, got {other:?}"),
+    };
 
     let session_id: Uuid = sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = $1")
         .bind(user_id)

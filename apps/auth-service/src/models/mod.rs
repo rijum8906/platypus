@@ -131,6 +131,8 @@ pub enum TokenScope {
     PasswordReset,
     /// Confirms a new email address before it replaces the current one.
     ChangeEmail,
+    /// Finishes login after a password and a valid MFA code.
+    MfaChallenge,
 }
 
 impl fmt::Display for TokenScope {
@@ -145,8 +147,31 @@ impl fmt::Display for TokenScope {
             TokenScope::ChangeEmail => {
                 write!(f, "change_email")
             }
+            TokenScope::MfaChallenge => {
+                write!(f, "mfa_challenge")
+            }
         }
     }
+}
+
+/// A row from the `mfa_settings` table.
+///
+/// Stores one user's TOTP secret, whether MFA is active, and the SHA-256
+/// digests of unused recovery codes. Recovery codes are never stored raw.
+#[derive(Debug, FromRow)]
+pub struct MfaSettings {
+    pub user_id: Uuid,
+    /// Base32 TOTP secret used to verify six-digit codes.
+    pub totp_secret: String,
+    /// False while setup is pending; true after a valid code is confirmed.
+    pub enabled: bool,
+    /// Identifiers of recovery codes, stored only as SHA-256 digests.
+    pub recovery_code_hashes: Vec<String>,
+
+    pub created_at: DateTime<Utc>,
+    /// Updated by the statement that changes the row;
+    /// updates automatically.
+    pub updated_at: DateTime<Utc>,
 }
 
 /// A row from the `oauth_accounts` table.
