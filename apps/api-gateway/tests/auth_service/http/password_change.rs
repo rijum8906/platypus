@@ -1,7 +1,5 @@
 //! `POST /api/v1/auth/password/change` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -13,13 +11,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Logs in through the router and returns the parsed response.
 async fn login(app: Router, email: &str, password: &str) -> AuthResponse {
@@ -72,11 +64,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::change_password — POST /api/v1/auth/password/change
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_password_returns_204_and_keeps_the_current_session(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let _other = login(app.clone(), "alice@example.com", "Hunter2!").await;
     let current = login(app.clone(), "alice@example.com", "Hunter2!").await;
 
@@ -131,11 +123,11 @@ async fn http_change_password_returns_204_and_keeps_the_current_session(pool: Pg
     assert_eq!(new_resp.status(), StatusCode::OK);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_password_returns_401_for_a_wrong_old_password(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let current = login(app.clone(), "bob@example.com", "Hunter2!").await;
 
     let resp = change_password(
@@ -150,11 +142,11 @@ async fn http_change_password_returns_401_for_a_wrong_old_password(pool: PgPool)
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_password_returns_400_for_a_weak_new_password(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let current = login(app.clone(), "carol@example.com", "Hunter2!").await;
 
     let resp = change_password(
@@ -173,9 +165,9 @@ async fn http_change_password_returns_400_for_a_weak_new_password(pool: PgPool) 
     assert!(fields.iter().any(|f| f["field"] == "new_password"));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_password_without_a_token_returns_401(pool: PgPool) {
-    let resp = change_password(app(pool), None, "Hunter2!", "NewPass3!").await;
+    let resp = change_password(app(pool).await, None, "Hunter2!", "NewPass3!").await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(

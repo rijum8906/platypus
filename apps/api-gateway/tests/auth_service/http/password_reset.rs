@@ -2,8 +2,6 @@
 
 use auth_service::models::TokenScope;
 use auth_service::repositories;
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use axum::{
@@ -18,13 +16,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user, test_config};
 
 /// Signs a password-reset token for `user_id` and stores its digest.
 async fn reset_token(pool: &PgPool, user_id: Uuid) -> String {
@@ -90,20 +82,20 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::reset_password — POST /api/v1/auth/password/reset
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_reset_password_returns_204_and_changes_the_password(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id).await;
 
     let resp = reset_password(
-        app(pool.clone()),
+        app(pool.clone()).await,
         json!({"token": token, "new_password": "NewPass3!"}),
     )
     .await;
 
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     assert_eq!(
         login_status(app.clone(), "alice@example.com", "Hunter2!").await,
         StatusCode::UNAUTHORIZED
@@ -121,20 +113,20 @@ async fn http_reset_password_returns_204_and_changes_the_password(pool: PgPool) 
     assert!(used);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_reset_password_returns_401_for_a_reused_token(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id).await;
 
     let first = reset_password(
-        app(pool.clone()),
+        app(pool.clone()).await,
         json!({"token": token, "new_password": "NewPass3!"}),
     )
     .await;
     assert_eq!(first.status(), StatusCode::NO_CONTENT);
 
     let second = reset_password(
-        app(pool),
+        app(pool).await,
         json!({"token": token, "new_password": "OtherPass4!"}),
     )
     .await;
@@ -143,10 +135,10 @@ async fn http_reset_password_returns_401_for_a_reused_token(pool: PgPool) {
     assert_eq!(body_json(second).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_reset_password_returns_401_for_a_malformed_token(pool: PgPool) {
     let resp = reset_password(
-        app(pool),
+        app(pool).await,
         json!({"token": "not-a-jwt", "new_password": "NewPass3!"}),
     )
     .await;
@@ -155,13 +147,13 @@ async fn http_reset_password_returns_401_for_a_malformed_token(pool: PgPool) {
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_reset_password_returns_400_for_a_weak_new_password(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id).await;
 
     let resp = reset_password(
-        app(pool.clone()),
+        app(pool.clone()).await,
         json!({"token": token, "new_password": "password"}),
     )
     .await;

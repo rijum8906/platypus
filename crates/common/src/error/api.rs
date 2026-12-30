@@ -411,9 +411,10 @@ impl From<ApiError> for Status {
         }
 
         let code = grpc_code(&err);
+        let error_code = err.code();
         let message = err.client_message();
 
-        match err {
+        let mut status = match err {
             ApiError::Validation(fields) => {
                 // Encode field errors in the status metadata so clients can
                 // parse them. Keep the top-level message generic.
@@ -428,7 +429,13 @@ impl From<ApiError> for Status {
                 status
             }
             _ => Status::new(code, message),
+        };
+
+        if let Ok(value) = tonic::metadata::MetadataValue::try_from(error_code) {
+            status.metadata_mut().insert("error-code", value);
         }
+
+        status
     }
 }
 
@@ -489,6 +496,22 @@ fn format_validation_message(fields: &[FieldError]) -> String {
 impl From<Status> for ApiError {
     fn from(value: Status) -> Self {
         let message = value.message().to_string();
+
+        let error_code = value
+            .metadata()
+            .get("error-code")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+
+        if let Some(code) = error_code {
+            let fields = value
+                .metadata()
+                .get("field-errors")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| serde_json::from_str::<Vec<FieldError>>(v).ok());
+            return api_error_from_code(&code, message, fields);
+        }
+
         match value.code() {
             Code::InvalidArgument => ApiError::BadRequest(message),
             Code::NotFound => ApiError::NotFound(message),
@@ -501,5 +524,45 @@ impl From<Status> for ApiError {
             Code::Unimplemented => ApiError::MethodNotAllowed,
             _ => ApiError::internal(anyhow::anyhow!("{}", message)),
         }
+    }
+}
+
+fn api_error_from_code(
+    code: &str,
+    message: String,
+    fields: Option<Vec<FieldError>>,
+) -> ApiError {
+    match code {
+        "BAD_REQUEST" => ApiError::BadRequest(message),
+        "VALIDATION_FAILED" => ApiError::Validation(
+            fields.unwrap_or_else(|| vec![FieldError::new("body", message)]),
+        ),
+        "NOT_FOUND" => ApiError::NotFound(message),
+        "INTERNAL_SERVER_ERROR" => ApiError::internal(message),
+        "CONFLICT" => ApiError::Conflict(message),
+        "ACCOUNT_ALREADY_EXISTS" => ApiError::AccountAlreadyExists,
+        "TOO_MANY_REQUESTS" => ApiError::TooManyRequests,
+        "REQUEST_TIMEOUT" => ApiError::RequestTimeout,
+        "PAYLOAD_TOO_LARGE" => ApiError::PayloadTooLarge,
+        "METHOD_NOT_ALLOWED" => ApiError::MethodNotAllowed,
+        "UNSUPPORTED_MEDIA_TYPE" => ApiError::UnsupportedMediaType,
+        "SERVICE_UNAVAILABLE" => ApiError::ServiceUnavailable(message),
+        "INVALID_CREDENTIALS" => ApiError::InvalidCredentials,
+        "UNAUTHORIZED" => ApiError::Unauthorized,
+        "MISSING_AUTHORIZATION_HEADER" => ApiError::MissingAuthorizationHeader,
+        "INVALID_AUTH" => ApiError::InvalidAuth,
+        "FORBIDDEN" => ApiError::Forbidden,
+        "SESSION_EXPIRED" => ApiError::SessionExpired,
+        "SESSION_NOT_FOUND" => ApiError::SessionNotFound,
+        "SESSION_INVALID" => ApiError::SessionInvalid,
+        "TOKEN_EXPIRED" => ApiError::TokenExpired,
+        "TOKEN_NOT_FOUND" => ApiError::TokenNotFound,
+        "TOKEN_REVOKED" => ApiError::TokenRevoked,
+        "TOKEN_INVALID" => ApiError::TokenInvalid,
+        "INVALID_JSON" => ApiError::InvalidJson(message),
+        "INVALID_QUERY" => ApiError::InvalidQuery(message),
+        "MISSING_HEADER" => ApiError::MissingHeader(message),
+        "INVALID_HEADER" => ApiError::InvalidHeader(message),
+        _ => ApiError::internal(message),
     }
 }

@@ -1,8 +1,6 @@
-//! `POST /api/v1/auth/logout` through the real router, including the bearer
+//! `POST /api/v1/sessions/logout` through the real router, including the bearer
 //! middleware.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -14,13 +12,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -44,9 +36,9 @@ async fn login(app: Router, email: &str, password: &str) -> String {
     parsed.access_token.value
 }
 
-/// Sends `POST /api/v1/auth/logout` with an optional bearer token.
+/// Sends `POST /api/v1/sessions/logout` with an optional bearer token.
 async fn logout(app: Router, token: Option<&str>) -> axum::http::Response<Body> {
-    let mut request = Request::builder().method("POST").uri("/api/v1/auth/logout");
+    let mut request = Request::builder().method("POST").uri("/api/v1/sessions/logout");
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
     }
@@ -71,14 +63,14 @@ async fn is_revoked(pool: &sqlx::PgPool, email: &str) -> bool {
 }
 
 // ============================================================
-// handlers::auth::logout — POST /api/v1/auth/logout
+// handlers::auth::logout — POST /api/v1/sessions/logout
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_logout_revokes_the_session_and_returns_204(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "alice@example.com", "hunter2").await;
     assert!(!is_revoked(&pool, "alice@example.com").await);
 
@@ -88,11 +80,11 @@ async fn http_logout_revokes_the_session_and_returns_204(pool: PgPool) {
     assert!(is_revoked(&pool, "alice@example.com").await);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_logout_is_idempotent(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "bob@example.com", "hunter2").await;
 
     let first = logout(app.clone(), Some(&token)).await;
@@ -102,11 +94,11 @@ async fn http_logout_is_idempotent(pool: PgPool) {
     assert_eq!(second.status(), StatusCode::NO_CONTENT);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_logout_without_a_token_returns_401(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "carol@example.com", "hunter2").await;
     let _ = token;
 
@@ -123,11 +115,11 @@ async fn http_logout_without_a_token_returns_401(pool: PgPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_logout_with_a_garbage_token_returns_401(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let _ = login(app.clone(), "dave@example.com", "hunter2").await;
 
     let resp = logout(app, Some("not-a-jwt")).await;

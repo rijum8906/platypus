@@ -3,8 +3,6 @@
 
 use auth_service::models::TokenScope;
 use auth_service::repositories;
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use axum::{
@@ -20,13 +18,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user, test_config};
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -133,11 +125,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::change_email — POST /api/v1/auth/email/change
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_email_returns_204_and_stores_token(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "alice@example.com", "Hunter2!").await;
 
     let resp = change_email(
@@ -157,11 +149,11 @@ async fn http_change_email_returns_204_and_stores_token(pool: PgPool) {
     assert_eq!(scope, "change_email");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_email_returns_401_for_a_wrong_password(pool: PgPool) {
     let _user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = app(pool);
+    let app = app(pool).await;
     let token = login(app.clone(), "bob@example.com", "Hunter2!").await;
 
     let resp = change_email(
@@ -175,10 +167,10 @@ async fn http_change_email_returns_401_for_a_wrong_password(pool: PgPool) {
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_email_without_a_token_returns_401(pool: PgPool) {
     let resp = change_email(
-        app(pool),
+        app(pool).await,
         None,
         json!({"password": "Hunter2!", "new_email": "new@example.com"}),
     )
@@ -191,12 +183,12 @@ async fn http_change_email_without_a_token_returns_401(pool: PgPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_change_email_returns_409_when_the_email_is_taken(pool: PgPool) {
     let _alice = seed_user(&pool, "alice@example.com", "Hunter2!").await;
     let _bob = seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = app(pool);
+    let app = app(pool).await;
     let token = login(app.clone(), "alice@example.com", "Hunter2!").await;
 
     let resp = change_email(
@@ -217,12 +209,12 @@ async fn http_change_email_returns_409_when_the_email_is_taken(pool: PgPool) {
 // handlers::auth::confirm_change_email — POST /api/v1/auth/email/change/confirm
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_confirm_change_email_returns_204_and_changes_the_email(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
     let token = change_email_token(&pool, user_id, "newcarol@example.com").await;
 
-    let resp = confirm_change_email(app(pool.clone()), json!({"token": token})).await;
+    let resp = confirm_change_email(app(pool.clone()).await, json!({"token": token})).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     let (email, verified): (String, bool) = sqlx::query_as(
@@ -235,7 +227,7 @@ async fn http_confirm_change_email_returns_204_and_changes_the_email(pool: PgPoo
     assert_eq!(email, "newcarol@example.com");
     assert!(verified);
 
-    let app = app(pool);
+    let app = app(pool).await;
     assert_eq!(
         login_status(app.clone(), "carol@example.com", "Hunter2!").await,
         StatusCode::UNAUTHORIZED
@@ -246,17 +238,17 @@ async fn http_confirm_change_email_returns_204_and_changes_the_email(pool: PgPoo
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_confirm_change_email_returns_401_for_a_malformed_token(pool: PgPool) {
-    let resp = confirm_change_email(app(pool), json!({"token": "not-a-jwt"})).await;
+    let resp = confirm_change_email(app(pool).await, json!({"token": "not-a-jwt"})).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_confirm_change_email_returns_400_for_an_empty_token(pool: PgPool) {
-    let resp = confirm_change_email(app(pool), json!({"token": ""})).await;
+    let resp = confirm_change_email(app(pool).await, json!({"token": ""})).await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

@@ -1,7 +1,5 @@
-//! `DELETE /api/v1/auth/me` through the real router.
+//! `DELETE /api/v1/users/me` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -13,13 +11,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -59,7 +51,7 @@ async fn login_status(app: Router, email: &str, password: &str) -> StatusCode {
     .status()
 }
 
-/// Sends `DELETE /api/v1/auth/me` with an optional bearer and JSON body.
+/// Sends `DELETE /api/v1/users/me` with an optional bearer and JSON body.
 async fn delete_me(
     app: Router,
     token: Option<&str>,
@@ -67,7 +59,7 @@ async fn delete_me(
 ) -> axum::http::Response<Body> {
     let mut request = Request::builder()
         .method("DELETE")
-        .uri("/api/v1/auth/me")
+        .uri("/api/v1/users/me")
         .header("content-type", "application/json");
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
@@ -84,17 +76,17 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 }
 
 // ============================================================
-// handlers::auth::delete_me — DELETE /api/v1/auth/me
+// handlers::auth::delete_me — DELETE /api/v1/users/me
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_delete_me_returns_204_and_soft_deletes(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = self::app(pool.clone());
-    let token = login(app.clone(), "alice@example.com", "Hunter2!").await;
+    let first_app = app(pool.clone()).await;
+    let token = login(first_app.clone(), "alice@example.com", "Hunter2!").await;
 
-    let resp = delete_me(app, Some(&token), json!({"password": "Hunter2!"})).await;
+    let resp = delete_me(first_app, Some(&token), json!({"password": "Hunter2!"})).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     let (deleted, status): (bool, String) =
@@ -106,18 +98,18 @@ async fn http_delete_me_returns_204_and_soft_deletes(pool: PgPool) {
     assert!(deleted);
     assert_eq!(status, "deleted");
 
-    let app = self::app(pool);
+    let second_app = app(pool).await;
     assert_eq!(
-        login_status(app, "alice@example.com", "Hunter2!").await,
+        login_status(second_app, "alice@example.com", "Hunter2!").await,
         StatusCode::UNAUTHORIZED
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_delete_me_returns_401_for_a_wrong_password(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = self::app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "bob@example.com", "Hunter2!").await;
 
     let resp = delete_me(app, Some(&token), json!({"password": "WrongPass1!"})).await;
@@ -133,9 +125,9 @@ async fn http_delete_me_returns_401_for_a_wrong_password(pool: PgPool) {
     assert!(!deleted);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_delete_me_without_a_token_returns_401(pool: PgPool) {
-    let resp = delete_me(app(pool), None, json!({"password": "Hunter2!"})).await;
+    let resp = delete_me(app(pool).await, None, json!({"password": "Hunter2!"})).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
@@ -144,11 +136,11 @@ async fn http_delete_me_without_a_token_returns_401(pool: PgPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_delete_me_returns_400_for_an_empty_password(pool: PgPool) {
     let _user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
 
-    let app = self::app(pool);
+    let app = app(pool).await;
     let token = login(app.clone(), "carol@example.com", "Hunter2!").await;
 
     let resp = delete_me(app, Some(&token), json!({"password": ""})).await;

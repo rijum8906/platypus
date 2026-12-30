@@ -1,9 +1,6 @@
 //! `POST /api/v1/auth/login` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
-    Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
@@ -13,24 +10,18 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 // ============================================================
 // handlers::auth::login — POST /api/v1/auth/login
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_login_returns_200_and_tokens(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
     let body = json!({"email": "carol@example.com", "password": "hunter2"}).to_string();
-    let resp = app(pool)
+    let resp = app(pool).await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -50,12 +41,12 @@ async fn http_login_returns_200_and_tokens(pool: PgPool) {
     assert!(!parsed.access_token.value.is_empty());
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_login_returns_401_json_shape_on_bad_password(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
     let body = json!({"email": "dave@example.com", "password": "wrong"}).to_string();
-    let resp = app(pool)
+    let resp = app(pool).await
         .oneshot(
             Request::builder()
                 .method("POST")

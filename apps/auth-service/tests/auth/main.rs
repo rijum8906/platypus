@@ -13,5 +13,4 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-mod http;
 mod service;

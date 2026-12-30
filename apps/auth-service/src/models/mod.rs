@@ -105,7 +105,7 @@ impl From<&Session> for SessionResponse {
             id: value.id.into(),
             created_at: value.created_at.to_rfc2822().into(),
             expires_at: value.expires_at.to_rfc2822().into(),
-            peer_ip: value.peer_ip.to_string(),
+            peer_ip: value.peer_ip.ip().to_string(),
             device_id: value.device_id.clone(),
             user_agent: value.user_agent.clone(),
             current: false,

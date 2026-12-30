@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::auth::setup_totp`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::auth;
 use common::error::api::ApiError;
 use uuid::Uuid;

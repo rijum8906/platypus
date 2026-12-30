@@ -1,8 +1,6 @@
-//! `GET /api/v1/auth/sessions` and `DELETE /api/v1/auth/sessions/{session_id}`
+//! `GET /api/v1/sessions` and `DELETE /api/v1/sessions/{session_id}`
 //! through the real router, including the bearer middleware.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -15,13 +13,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -94,18 +86,18 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 }
 
 // ============================================================
-// handlers::auth::sessions — GET /api/v1/auth/sessions
+// handlers::auth::sessions — GET /api/v1/sessions
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_sessions_lists_the_current_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "alice@example.com", "hunter2").await;
     let session_id = newest_session(&pool, "alice@example.com").await;
 
-    let resp = send(app, "GET", "/api/v1/auth/sessions", Some(&token)).await;
+    let resp = send(app, "GET", "/api/v1/sessions", Some(&token)).await;
 
     assert_eq!(resp.status(), StatusCode::OK);
 
@@ -118,9 +110,9 @@ async fn http_sessions_lists_the_current_session(pool: PgPool) {
     assert!(sessions[0].expires_at.ends_with("+00:00"));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_sessions_requires_a_token(pool: PgPool) {
-    let resp = send(app(pool), "GET", "/api/v1/auth/sessions", None).await;
+    let resp = send(app(pool).await, "GET", "/api/v1/sessions", None).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
@@ -129,11 +121,11 @@ async fn http_sessions_requires_a_token(pool: PgPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let first_token = login(app.clone(), "bob@example.com", "hunter2").await;
     let first_session = newest_session(&pool, "bob@example.com").await;
     let second_token = login(app.clone(), "bob@example.com", "hunter2").await;
@@ -142,13 +134,13 @@ async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
     let logout = send(
         app.clone(),
         "POST",
-        "/api/v1/auth/logout",
+        "/api/v1/sessions/logout",
         Some(&first_token),
     )
     .await;
     assert_eq!(logout.status(), StatusCode::NO_CONTENT);
 
-    let resp = send(app, "GET", "/api/v1/auth/sessions", Some(&second_token)).await;
+    let resp = send(app, "GET", "/api/v1/sessions", Some(&second_token)).await;
 
     assert_eq!(resp.status(), StatusCode::OK);
 
@@ -160,14 +152,14 @@ async fn http_sessions_omits_revoked_sessions(pool: PgPool) {
 }
 
 // ============================================================
-// handlers::auth::revoke_session — DELETE /api/v1/auth/sessions/{session_id}
+// handlers::auth::revoke_session — DELETE /api/v1/sessions/{session_id}
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let other_token = login(app.clone(), "carol@example.com", "hunter2").await;
     let other_session = newest_session(&pool, "carol@example.com").await;
     let current_token = login(app.clone(), "carol@example.com", "hunter2").await;
@@ -177,7 +169,7 @@ async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool)
     let resp = send(
         app,
         "DELETE",
-        &format!("/api/v1/auth/sessions/{other_session}"),
+        &format!("/api/v1/sessions/{other_session}"),
         Some(&current_token),
     )
     .await;
@@ -191,17 +183,17 @@ async fn http_revoke_session_returns_204_and_ends_the_other_device(pool: PgPool)
     let _ = other_token;
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_revoke_session_reports_unknown_ids_as_not_found(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "dave@example.com", "hunter2").await;
 
     let resp = send(
         app,
         "DELETE",
-        &format!("/api/v1/auth/sessions/{}", Uuid::new_v4()),
+        &format!("/api/v1/sessions/{}", Uuid::new_v4()),
         Some(&token),
     )
     .await;
@@ -210,12 +202,12 @@ async fn http_revoke_session_reports_unknown_ids_as_not_found(pool: PgPool) {
     assert_eq!(body_json(resp).await["error"]["code"], "SESSION_NOT_FOUND");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "hunter2").await;
     seed_user(&pool, "bob@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let alice_token = login(app.clone(), "alice@example.com", "hunter2").await;
     let bob_token = login(app.clone(), "bob@example.com", "hunter2").await;
     let bobs_session = newest_session(&pool, "bob@example.com").await;
@@ -223,7 +215,7 @@ async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     let resp = send(
         app,
         "DELETE",
-        &format!("/api/v1/auth/sessions/{bobs_session}"),
+        &format!("/api/v1/sessions/{bobs_session}"),
         Some(&alice_token),
     )
     .await;
@@ -234,17 +226,17 @@ async fn http_revoke_session_never_touches_another_users_session(pool: PgPool) {
     let _ = bob_token;
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_revoke_session_returns_400_for_a_malformed_id(pool: PgPool) {
     seed_user(&pool, "erin@example.com", "hunter2").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "erin@example.com", "hunter2").await;
 
     let resp = send(
         app,
         "DELETE",
-        "/api/v1/auth/sessions/not-a-uuid",
+        "/api/v1/sessions/not-a-uuid",
         Some(&token),
     )
     .await;

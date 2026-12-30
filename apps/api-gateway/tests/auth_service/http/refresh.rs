@@ -1,8 +1,6 @@
 //! `POST /api/v1/auth/refresh` through the real router.
 
-use auth_service::middlewares::auth::AccessClaims;
-use auth_service::routes::router;
-use auth_service::state::AppState;
+use common::auth::AccessClaims;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -15,13 +13,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user, test_config};
 
 /// Logs in through the router and returns the parsed response.
 async fn login(app: Router, email: &str, password: &str) -> AuthResponse {
@@ -59,12 +51,12 @@ async fn refresh(app: Router, refresh_token: &str) -> axum::http::Response<Body>
     .unwrap()
 }
 
-/// Sends `POST /api/v1/auth/logout` with a bearer token.
+/// Sends `POST /api/v1/sessions/logout` with a bearer token.
 async fn logout(app: Router, token: &str) -> axum::http::Response<Body> {
     app.oneshot(
         Request::builder()
             .method("POST")
-            .uri("/api/v1/auth/logout")
+            .uri("/api/v1/sessions/logout")
             .header("authorization", format!("Bearer {token}"))
             .body(Body::empty())
             .unwrap(),
@@ -82,11 +74,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::refresh — POST /api/v1/auth/refresh
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_refresh_returns_200_and_a_new_access_token(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let auth = login(app.clone(), "alice@example.com", "Hunter2!").await;
 
     let resp = refresh(app, &auth.refresh_token.value).await;
@@ -108,19 +100,19 @@ async fn http_refresh_returns_200_and_a_new_access_token(pool: PgPool) {
     assert_eq!(data.claims.kind, "access");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_refresh_returns_401_for_an_unknown_token(pool: PgPool) {
-    let resp = refresh(app(pool), "not-a-real-refresh-token").await;
+    let resp = refresh(app(pool).await, "not-a-real-refresh-token").await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "TOKEN_INVALID");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_refresh_returns_401_for_a_revoked_session(pool: PgPool) {
     seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let auth = login(app.clone(), "bob@example.com", "Hunter2!").await;
 
     let logout_resp = logout(app.clone(), &auth.access_token.value).await;
@@ -132,11 +124,11 @@ async fn http_refresh_returns_401_for_a_revoked_session(pool: PgPool) {
     assert_eq!(body_json(resp).await["error"]["code"], "TOKEN_REVOKED");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_refresh_returns_401_for_an_expired_session(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let auth = login(app.clone(), "carol@example.com", "Hunter2!").await;
 
     sqlx::query("UPDATE sessions SET expires_at = now() - interval '1 minute'")
@@ -150,9 +142,9 @@ async fn http_refresh_returns_401_for_an_expired_session(pool: PgPool) {
     assert_eq!(body_json(resp).await["error"]["code"], "TOKEN_EXPIRED");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_refresh_returns_400_for_an_empty_token(pool: PgPool) {
-    let resp = refresh(app(pool), "").await;
+    let resp = refresh(app(pool).await, "").await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

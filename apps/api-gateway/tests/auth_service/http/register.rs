@@ -1,9 +1,6 @@
 //! `POST /api/v1/auth/register` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
-    Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
@@ -13,19 +10,13 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 // ============================================================
 // handlers::auth::register — POST /api/v1/auth/register
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_register_returns_201_and_tokens(pool: PgPool) {
     let body = json!({
         "name": "Frank",
@@ -34,7 +25,7 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
         "password": "Hunter2!",
     })
     .to_string();
-    let resp = app(pool.clone())
+    let resp = app(pool.clone()).await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -62,7 +53,7 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
     assert_eq!(sessions, 1);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_register_rejects_weak_password(pool: PgPool) {
     let body = json!({
         "name": "Weak",
@@ -71,7 +62,7 @@ async fn http_register_rejects_weak_password(pool: PgPool) {
         "password": "password1",
     })
     .to_string();
-    let resp = app(pool)
+    let resp = app(pool).await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -92,7 +83,7 @@ async fn http_register_rejects_weak_password(pool: PgPool) {
     assert!(fields.iter().any(|f| f["field"] == "password"));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
     seed_user(&pool, "grace@example.com", "hunter2").await;
 
@@ -103,7 +94,7 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
         "password": "Hunter2!",
     })
     .to_string();
-    let resp = app(pool)
+    let resp = app(pool).await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -123,10 +114,10 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
     assert!(json["error"]["message"].is_string());
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_register_returns_400_json_shape_on_empty_fields(pool: PgPool) {
     let body = json!({"name": "", "email": "", "username": "", "password": ""}).to_string();
-    let resp = app(pool)
+    let resp = app(pool).await
         .oneshot(
             Request::builder()
                 .method("POST")

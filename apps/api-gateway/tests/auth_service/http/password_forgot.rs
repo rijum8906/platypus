@@ -1,7 +1,5 @@
 //! `POST /api/v1/auth/password/forgot` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -12,13 +10,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Sends `POST /api/v1/auth/password/forgot` with the given JSON body.
 async fn forgot_password(app: Router, body: serde_json::Value) -> axum::http::Response<Body> {
@@ -43,11 +35,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::forgot_password — POST /api/v1/auth/password/forgot
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_forgot_password_returns_204_and_stores_a_token(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let resp = forgot_password(app(pool.clone()), json!({"email": "alice@example.com"})).await;
+    let resp = forgot_password(app(pool.clone()).await, json!({"email": "alice@example.com"})).await;
 
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
@@ -59,17 +51,17 @@ async fn http_forgot_password_returns_204_and_stores_a_token(pool: PgPool) {
     assert_eq!(scope, "password_reset");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_forgot_password_returns_401_for_an_unknown_account(pool: PgPool) {
-    let resp = forgot_password(app(pool), json!({"email": "nobody@example.com"})).await;
+    let resp = forgot_password(app(pool).await, json!({"email": "nobody@example.com"})).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_CREDENTIALS");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_forgot_password_returns_400_for_missing_identifiers(pool: PgPool) {
-    let resp = forgot_password(app(pool), json!({})).await;
+    let resp = forgot_password(app(pool).await, json!({})).await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

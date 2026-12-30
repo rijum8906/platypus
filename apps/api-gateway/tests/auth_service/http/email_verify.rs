@@ -3,8 +3,6 @@
 
 use auth_service::models::TokenScope;
 use auth_service::repositories;
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use auth_service::utils::jwt::sign_scoped_token;
 use auth_service::utils::token::hash_token;
 use axum::{
@@ -20,13 +18,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user, test_config};
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -112,11 +104,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 // handlers::auth::request_email_verification — POST /api/v1/auth/email/verify/request
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_request_email_verification_returns_204_and_stores_token(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login(app.clone(), "alice@example.com", "Hunter2!").await;
 
     let resp = request_verification(app, Some(&token)).await;
@@ -130,9 +122,9 @@ async fn http_request_email_verification_returns_204_and_stores_token(pool: PgPo
     assert_eq!(scope, "email_verification");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_request_email_verification_without_a_token_returns_401(pool: PgPool) {
-    let resp = request_verification(app(pool), None).await;
+    let resp = request_verification(app(pool).await, None).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
@@ -145,12 +137,12 @@ async fn http_request_email_verification_without_a_token_returns_401(pool: PgPoo
 // handlers::auth::verify_email — POST /api/v1/auth/email/verify
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_verify_email_returns_204_and_marks_verified(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let token = verify_token(&pool, user_id).await;
 
-    let resp = verify_email(app(pool.clone()), json!({"token": token})).await;
+    let resp = verify_email(app(pool.clone()).await, json!({"token": token})).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     let verified: bool = sqlx::query_scalar(
@@ -163,17 +155,17 @@ async fn http_verify_email_returns_204_and_marks_verified(pool: PgPool) {
     assert!(verified);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_verify_email_returns_401_for_a_malformed_token(pool: PgPool) {
-    let resp = verify_email(app(pool), json!({"token": "not-a-jwt"})).await;
+    let resp = verify_email(app(pool).await, json!({"token": "not-a-jwt"})).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_verify_email_returns_400_for_an_empty_token(pool: PgPool) {
-    let resp = verify_email(app(pool), json!({"token": ""})).await;
+    let resp = verify_email(app(pool).await, json!({"token": ""})).await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::auth::change_password`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::auth;
 use chrono::{DateTime, Utc};
 use common::error::api::ApiError;

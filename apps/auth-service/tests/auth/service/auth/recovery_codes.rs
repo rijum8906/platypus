@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::auth::recovery_codes`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::token::hash_token;
 use auth_service::utils::totp;

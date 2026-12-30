@@ -19,7 +19,8 @@ use std::{
 };
 
 use argon2::password_hash::phc::SaltString;
-use auth_service::{config::Config, extractor::request_context::RequestContext};
+use auth_service::config::Config;
+use common::request::RequestContext;
 use sqlx::PgPool;
 
 /// Configuration with fixed test secrets and short token lifetimes.

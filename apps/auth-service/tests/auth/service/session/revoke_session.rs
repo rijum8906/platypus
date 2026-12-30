@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::session::revoke_session`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::{auth, session};
 use common::error::api::ApiError;
 use contracts::auth_service::auth::LoginRequest;

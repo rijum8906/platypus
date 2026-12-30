@@ -1,6 +1,6 @@
 //! `POST /api/v1/auth/register` through the service layer.
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
 use common::error::api::ApiError;

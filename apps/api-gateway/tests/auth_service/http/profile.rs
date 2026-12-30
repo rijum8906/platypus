@@ -1,7 +1,5 @@
-//! `GET /api/v1/auth/profile/{profile_id}` through the real router.
+//! `GET /api/v1/users/profile/{profile_id}` through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -12,20 +10,14 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
+use crate::common::{app, seed_user};
 
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
-
-/// Sends `GET /api/v1/auth/profile/{profile_id}` with no auth header.
+/// Sends `GET /api/v1/users/profile/{profile_id}` with no auth header.
 async fn get_profile(app: Router, profile_id: &str) -> axum::http::Response<Body> {
     app.oneshot(
         Request::builder()
             .method("GET")
-            .uri(format!("/api/v1/auth/profile/{profile_id}"))
+            .uri(format!("/api/v1/users/profile/{profile_id}"))
             .body(Body::empty())
             .unwrap(),
     )
@@ -39,10 +31,10 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 }
 
 // ============================================================
-// handlers::auth::profile — GET /api/v1/auth/profile/{profile_id}
+// handlers::auth::profile — GET /api/v1/users/profile/{profile_id}
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_profile_returns_only_public_fields(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
@@ -60,7 +52,7 @@ async fn http_profile_returns_only_public_fields(pool: PgPool) {
         .await
         .unwrap();
 
-    let resp = get_profile(app(pool), &profile_id.to_string()).await;
+    let resp = get_profile(app(pool).await, &profile_id.to_string()).await;
 
     assert_eq!(resp.status(), StatusCode::OK);
 
@@ -80,7 +72,7 @@ async fn http_profile_returns_only_public_fields(pool: PgPool) {
     assert!(json.get("updated_at").is_none());
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_profile_returns_null_for_unset_optional_fields(pool: PgPool) {
     let user_id = seed_user(&pool, "new@example.com", "Hunter2!").await;
     let profile_id: Uuid = sqlx::query_scalar("SELECT id FROM profiles WHERE user_id = $1")
@@ -89,7 +81,7 @@ async fn http_profile_returns_null_for_unset_optional_fields(pool: PgPool) {
         .await
         .unwrap();
 
-    let resp = get_profile(app(pool), &profile_id.to_string()).await;
+    let resp = get_profile(app(pool).await, &profile_id.to_string()).await;
 
     assert_eq!(resp.status(), StatusCode::OK);
 
@@ -99,17 +91,17 @@ async fn http_profile_returns_null_for_unset_optional_fields(pool: PgPool) {
     assert_eq!(json["avatar_url"], serde_json::Value::Null);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_profile_returns_404_for_an_unknown_id(pool: PgPool) {
-    let resp = get_profile(app(pool), &Uuid::new_v4().to_string()).await;
+    let resp = get_profile(app(pool).await, &Uuid::new_v4().to_string()).await;
 
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     assert_eq!(body_json(resp).await["error"]["code"], "NOT_FOUND");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_profile_returns_400_for_a_malformed_id(pool: PgPool) {
-    let resp = get_profile(app(pool), "not-a-uuid").await;
+    let resp = get_profile(app(pool).await, "not-a-uuid").await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

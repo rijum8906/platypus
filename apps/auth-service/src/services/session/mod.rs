@@ -191,6 +191,7 @@ pub async fn list_sessions(
 
     let sessions: Vec<SessionResponse> = sessions
         .iter()
+        .filter(|s| s.expires_at > now)
         .map(SessionResponse::from)
         .map(|mut s| {
             s.current = s.id == current;

@@ -1,22 +1,15 @@
 use std::sync::Arc;
 
-use crate::config::Config;
-use crate::routes::build_router;
+use api_gateway::config::Config;
+use api_gateway::routes::build_router;
+use api_gateway::state::AppState;
 use common::config::env;
 use common::error::app::{AppError, AppResult};
 use proto::auth_service::auth::v1::auth_service_client::AuthServiceClient;
 use proto::auth_service::auth::v1::session_service_client::SessionServiceClient;
 use proto::auth_service::auth::v1::user_service_client::UserServiceClient;
-use crate::state::AppState;
 
-mod config;
-mod extractors;
-mod handlers;
-mod middlewares;
-mod routes;
-mod state;
-
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main]
 async fn main() -> AppResult {
     let config = Arc::new(env::load::<Config>()?);
 

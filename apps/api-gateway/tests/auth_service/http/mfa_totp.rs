@@ -1,7 +1,5 @@
 //! TOTP setup and enable through the real router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use auth_service::utils::totp;
 use axum::{
     Router,
@@ -16,13 +14,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Logs in through the router and returns the access token.
 async fn login_token(app: Router, email: &str, password: &str) -> String {
@@ -70,11 +62,11 @@ async fn post_json(
 // handlers::auth::setup_totp — POST /api/v1/auth/mfa/totp/setup
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_setup_totp_returns_secret_and_uri(pool: PgPool) {
     seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = self::app(pool);
+    let app = app(pool).await;
     let token = login_token(app.clone(), "alice@example.com", "Hunter2!").await;
     let resp = post_json(
         app,
@@ -91,10 +83,10 @@ async fn http_setup_totp_returns_secret_and_uri(pool: PgPool) {
     assert!(parsed.otpauth_uri.contains(&format!("secret={}", parsed.secret)));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_setup_totp_returns_401_without_a_token(pool: PgPool) {
     let resp = post_json(
-        self::app(pool),
+        app(pool).await,
         "/api/v1/auth/mfa/totp/setup",
         None,
         json!({}),
@@ -108,11 +100,11 @@ async fn http_setup_totp_returns_401_without_a_token(pool: PgPool) {
 // handlers::auth::enable_totp — POST /api/v1/auth/mfa/totp/enable
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_enable_totp_returns_recovery_codes(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
 
-    let app = self::app(pool.clone());
+    let app = app(pool.clone()).await;
     let token = login_token(app.clone(), "bob@example.com", "Hunter2!").await;
 
     let setup = post_json(
@@ -152,11 +144,11 @@ async fn http_enable_totp_returns_recovery_codes(pool: PgPool) {
     assert!(enabled);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_enable_totp_returns_401_for_a_wrong_code(pool: PgPool) {
     seed_user(&pool, "carol@example.com", "Hunter2!").await;
 
-    let app = self::app(pool);
+    let app = app(pool).await;
     let token = login_token(app.clone(), "carol@example.com", "Hunter2!").await;
     let setup = post_json(
         app.clone(),
@@ -190,11 +182,11 @@ async fn http_enable_totp_returns_401_for_a_wrong_code(pool: PgPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_enable_totp_returns_400_for_a_malformed_code(pool: PgPool) {
     seed_user(&pool, "dave@example.com", "Hunter2!").await;
 
-    let app = self::app(pool);
+    let app = app(pool).await;
     let token = login_token(app.clone(), "dave@example.com", "Hunter2!").await;
 
     let resp = post_json(

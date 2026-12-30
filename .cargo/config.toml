@@ -7,5 +7,9 @@
 #
 # `DATABASE_URL` must already exist and the role must have CREATEDB; sqlx
 # creates sibling databases named `_sqlx_test_<n>` from it.
+# sqlx's `#[sqlx::test]` macro shares a master pool of 20 connections across
+# all tests, and each test pool can open up to 5. Cap the test threads so
+# parallel runs do not exceed that limit and fail with `PoolTimedOut`.
 [env]
 DATABASE_URL = "postgres://postgres:postgres@localhost:5435/auth_service_test"
+RUST_TEST_THREADS = "4"

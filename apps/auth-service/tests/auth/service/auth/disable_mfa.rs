@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::auth::disable_mfa`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::totp;
 use common::error::api::ApiError;

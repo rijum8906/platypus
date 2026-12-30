@@ -1,8 +1,6 @@
 //! MFA login challenge and `POST /api/v1/auth/mfa/verify` through the real
 //! router.
 
-use auth_service::routes::router;
-use auth_service::state::AppState;
 use auth_service::utils::totp;
 use axum::{
     Router,
@@ -15,13 +13,7 @@ use tower::ServiceExt;
 
 use sqlx::PgPool;
 
-use crate::common::{seed_user, test_config};
-
-/// Builds the production router against `pool` and test configuration.
-fn app(pool: sqlx::PgPool) -> Router {
-    let state = AppState::new(pool, test_config());
-    router(state)
-}
+use crate::common::{app, seed_user};
 
 /// Posts JSON to `uri` with an optional bearer token.
 async fn post_json(
@@ -64,11 +56,11 @@ async fn login_access_token(app: Router, email: &str, password: &str) -> String 
 // handlers::auth::login (MFA path) and handlers::auth::verify_mfa
 // ============================================================
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let app = self::app(pool.clone());
+    let app = app(pool.clone()).await;
     let access_token = login_access_token(app.clone(), "alice@example.com", "Hunter2!").await;
 
     let setup = post_json(
@@ -142,7 +134,7 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
         .oneshot(
             Request::builder()
                 .method("GET")
-                .uri("/api/v1/auth/me")
+                .uri("/api/v1/users/me")
                 .header("authorization", format!("Bearer {}", auth.access_token.value))
                 .body(Body::empty())
                 .unwrap(),
@@ -170,7 +162,7 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
     assert_eq!(reuse.status(), StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_verify_mfa_returns_401_for_a_wrong_code(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let secret = totp::generate_secret();
@@ -181,7 +173,7 @@ async fn http_verify_mfa_returns_401_for_a_wrong_code(pool: PgPool) {
         .await
         .unwrap();
 
-    let app = self::app(pool.clone());
+    let app = app(pool.clone()).await;
     let login = post_json(
         app.clone(),
         "/api/v1/auth/login",
@@ -222,10 +214,10 @@ async fn http_verify_mfa_returns_401_for_a_wrong_code(pool: PgPool) {
     assert_eq!(sessions, 0);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_verify_mfa_returns_400_for_missing_or_malformed_fields(pool: PgPool) {
     let resp = post_json(
-        self::app(pool),
+        app(pool).await,
         "/api/v1/auth/mfa/verify",
         None,
         json!({"mfa_token": "", "code": "123"}),

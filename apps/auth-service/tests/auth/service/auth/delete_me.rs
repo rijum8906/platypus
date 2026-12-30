@@ -1,6 +1,6 @@
 //! Direct calls to [`auth_service::services::auth::delete_me`].
 
-use auth_service::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use auth_service::models::TokenScope;
 use auth_service::repositories;
 use auth_service::services::auth;
