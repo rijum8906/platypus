@@ -6,7 +6,6 @@
 use common::error::app::AppResult;
 
 use auth_service::run::run;
-
 /// Starts the service and blocks until it stops or fails.
 #[tokio::main]
 async fn main() -> AppResult {

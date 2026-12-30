@@ -18,10 +18,8 @@ path = "src/main.rs"
 # Internal crates
 common.workspace = true
 contracts.workspace = true
+proto.workspace = true
 
-# Web
-axum.workspace = true
-tower-http.workspace = true
 
 # Auth & crypto
 argon2.workspace = true
@@ -53,6 +51,11 @@ validator.workspace = true
 
 # Logging
 tracing.workspace = true
+
+# gRPC
+tonic.workspace = true
+prost.workspace = true
+tonic-prost.workspace = true
 
 [dev-dependencies]
 # Only the HTTP integration test needs `ServiceExt::oneshot`.

@@ -11,7 +11,8 @@
 //! usable and how the result is presented.
 
 use crate::repositories::session::OrderBy;
-use crate::{middlewares::auth::AccessClaims, repositories};
+use crate::repositories;
+use common::auth::AccessClaims;
 use chrono::Utc;
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::SessionResponse;
@@ -71,8 +72,8 @@ pub async fn logout(pool: &PgPool, access_claims: AccessClaims) -> ApiResult<()>
     // Atomic revoke: the WHERE clause enforces ownership in the same statement
     // as the update, so there is no TOCTOU window between the ownership check
     // and the mutation. Do not "simplify" this into find + if + update.
-    let rows = repositories::session::revoke_by_id_and_user_id(pool, current_session_id, user_id)
-        .await?;
+    let rows =
+        repositories::session::revoke_by_id_and_user_id(pool, current_session_id, user_id).await?;
 
     // Zero rows is ambiguous: the session may be gone, already revoked, or owned
     // by someone else. Only the last case is an error, so read the row back and
@@ -186,20 +187,18 @@ pub async fn list_sessions(
     .await?;
 
     let now = Utc::now();
+    let current = current_session_id.to_string();
 
-    Ok(sessions
-        .into_iter()
-        .filter(|session| session.expires_at > now)
-        .map(|session| SessionResponse {
-            current: session.id == current_session_id,
-            id: session.id.to_string(),
-            user_agent: session.user_agent,
-            device_id: session.device_id,
-            peer_ip: session.peer_ip.ip().to_string(),
-            created_at: session.created_at.to_rfc3339(),
-            expires_at: session.expires_at.to_rfc3339(),
+    let sessions: Vec<SessionResponse> = sessions
+        .iter()
+        .map(SessionResponse::from)
+        .map(|mut s| {
+            s.current = s.id == current;
+            s
         })
-        .collect())
+        .collect();
+
+    Ok(sessions)
 }
 
 /// Revokes one of the caller's sessions by id, for logging out another device.
@@ -228,8 +227,7 @@ pub async fn revoke_session(
         .await?
         .ok_or_else(|| ApiError::SessionNotFound)?;
 
-    let rows = repositories::session::revoke_by_id_and_user_id(pool, session_id, user_id)
-        .await?;
+    let rows = repositories::session::revoke_by_id_and_user_id(pool, session_id, user_id).await?;
 
     if rows == 0 {
         return Ok(());

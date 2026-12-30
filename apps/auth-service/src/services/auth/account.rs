@@ -4,7 +4,7 @@
 //! Verifying passwords, issuing sessions, and deleting tokens are shared with
 //! [`crate::services::auth`].
 
-use crate::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use crate::models::{TokenScope, UserStatus};
 use crate::services::auth::{
     auth_response, find_user_by_email_or_username, issue_token_pair, my_profile_response,
@@ -15,7 +15,6 @@ use crate::utils::jwt;
 use crate::utils::token::hash_token;
 use crate::{
     config::Config,
-    extractor::request_context::RequestContext,
     repositories,
     utils::{
         self,
@@ -31,6 +30,7 @@ use contracts::auth_service::auth::{
 use sqlx::PgPool;
 use std::sync::Arc;
 use validator::Validate;
+use common::request::RequestContext;
 
 /// Creates an account and issues its first token pair.
 ///

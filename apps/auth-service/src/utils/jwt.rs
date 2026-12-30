@@ -7,7 +7,7 @@
 use std::cmp::PartialEq;
 use std::fmt::Display;
 
-use crate::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
 use crate::models::TokenScope;
 use chrono::Duration;
 use common::error::api::{ApiError, ApiResult};

@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = [
+members = ["apps/api-gateway",
     "apps/auth-service",
     "crates/common",
-    "crates/contracts",
+    "crates/contracts", "crates/proto",
 ]
 
 [workspace.package]
@@ -17,6 +17,7 @@ rust-version = "1.94.0"
 # Internal crates
 common = { path = "crates/common" }
 contracts = { path = "crates/contracts" }
+proto = { path = "crates/proto" }
 
 # Web
 axum = "0.8.9"
@@ -59,3 +60,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # Errors
 anyhow = "1.0.105"
 thiserror = "2.0.21"
+
+# Proto
+tonic = "0.14.11"
+prost = "0.14.6"
+tonic-prost = "0.14.11"
+prost-types = "0.14.6"

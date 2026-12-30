@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use crate::config::Config;
-use crate::extractor::request_context::RequestContext;
-use crate::middlewares::auth::AccessClaims;
+use common::auth::AccessClaims;
+use common::request::RequestContext;
 use crate::models::{TokenScope, User, UserStatus};
 use crate::repositories;
 use crate::services::auth::{auth_response, issue_token_pair};

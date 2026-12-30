@@ -388,3 +388,118 @@ impl From<sqlx::Error> for ApiError {
         }
     }
 }
+
+// src/error.rs (or wherever ApiError lives)
+
+use tonic::{Code, Status};
+
+impl From<ApiError> for Status {
+    fn from(err: ApiError) -> Self {
+        // Log server-side errors with full detail; client gets a generic message.
+        if err.status_code().is_server_error() {
+            match &err {
+                ApiError::Internal(e) => {
+                    tracing::error!(error = %e, "internal error");
+                }
+                ApiError::ServiceUnavailable(msg) => {
+                    tracing::error!(error = %msg, "service unavailable");
+                }
+                _ => {
+                    tracing::error!(error = %err, "server error");
+                }
+            }
+        }
+
+        let code = grpc_code(&err);
+        let message = err.client_message();
+
+        match err {
+            ApiError::Validation(fields) => {
+                // Encode field errors in the status metadata so clients can
+                // parse them. Keep the top-level message generic.
+                let mut status = Status::invalid_argument(
+                    format_validation_message(&fields),
+                );
+                if let Ok(val) = serde_json::to_string(&fields) {
+                    if let Ok(hv) = tonic::metadata::MetadataValue::try_from(val.as_str()) {
+                        status.metadata_mut().insert("field-errors", hv);
+                    }
+                }
+                status
+            }
+            _ => Status::new(code, message),
+        }
+    }
+}
+
+fn grpc_code(err: &ApiError) -> Code {
+    match err {
+        // ----- COMMON -----
+        ApiError::BadRequest(_)
+        | ApiError::InvalidJson(_)
+        | ApiError::InvalidQuery(_)
+        | ApiError::MissingHeader(_)
+        | ApiError::InvalidHeader(_) => Code::InvalidArgument,
+
+        ApiError::Validation(_) => Code::InvalidArgument,
+
+        ApiError::NotFound(_) => Code::NotFound,
+        ApiError::Internal(_) => Code::Internal,
+        ApiError::Conflict(_) => Code::AlreadyExists,
+        ApiError::AccountAlreadyExists => Code::AlreadyExists,
+
+        ApiError::TooManyRequests => Code::ResourceExhausted,
+        ApiError::RequestTimeout => Code::DeadlineExceeded,
+        ApiError::PayloadTooLarge => Code::ResourceExhausted,
+        ApiError::MethodNotAllowed => Code::Unimplemented,
+        ApiError::UnsupportedMediaType => Code::InvalidArgument,
+        ApiError::ServiceUnavailable(_) => Code::Unavailable,
+
+        // ----- AUTH -----
+        ApiError::InvalidCredentials => Code::Unauthenticated,
+        ApiError::Unauthorized => Code::Unauthenticated,
+        ApiError::MissingAuthorizationHeader => Code::Unauthenticated,
+        ApiError::InvalidAuth => Code::Unauthenticated,
+        ApiError::Forbidden => Code::PermissionDenied,
+
+        // ----- TOKEN -----
+        ApiError::TokenExpired => Code::Unauthenticated,
+        ApiError::TokenNotFound => Code::Unauthenticated,
+        ApiError::TokenRevoked => Code::Unauthenticated,
+        ApiError::TokenInvalid => Code::Unauthenticated,
+
+        // ----- SESSION -----
+        ApiError::SessionExpired => Code::Unauthenticated,
+        ApiError::SessionInvalid => Code::Unauthenticated,
+        ApiError::SessionNotFound => Code::Unauthenticated,
+    }
+}
+
+fn format_validation_message(fields: &[FieldError]) -> String {
+    if fields.is_empty() {
+        return "validation failed".to_string();
+    }
+    fields
+        .iter()
+        .map(|f| format!("{}: {}", f.field, f.message))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+impl From<Status> for ApiError {
+    fn from(value: Status) -> Self {
+        let message = value.message().to_string();
+        match value.code() {
+            Code::InvalidArgument => ApiError::BadRequest(message),
+            Code::NotFound => ApiError::NotFound(message),
+            Code::AlreadyExists => ApiError::Conflict(message),
+            Code::Unauthenticated => ApiError::InvalidAuth,
+            Code::PermissionDenied => ApiError::Forbidden,
+            Code::ResourceExhausted => ApiError::TooManyRequests,
+            Code::DeadlineExceeded => ApiError::RequestTimeout,
+            Code::Unavailable => ApiError::ServiceUnavailable(message),
+            Code::Unimplemented => ApiError::MethodNotAllowed,
+            _ => ApiError::internal(anyhow::anyhow!("{}", message)),
+        }
+    }
+}

@@ -9,7 +9,9 @@
 //! - [`logging`] — tracing subscriber setup;
 //! - [`server`] — a small Axum server helper.
 
+pub mod auth;
 pub mod config;
 pub mod error;
 pub mod logging;
+pub mod request;
 pub mod server;

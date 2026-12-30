@@ -7,8 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+proto.workspace = true
+tonic.workspace = true
 serde.workspace = true
 validator .workspace = true
 chrono.workspace = true
 uuid.workspace = true
+prost-types.workspace = true
 regex = "1.13.2"

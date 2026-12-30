@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package auth_service.auth.v1;
+
+import "google/protobuf/empty.proto";
+import "common/v1/common.proto";
+import "auth-service/auth/v1/dto.proto";
+
+service SessionService {
+  rpc Logout(google.protobuf.Empty) returns (common.v1.SuccessResponse);
+  rpc LogoutAll(google.protobuf.Empty) returns (LogoutAllResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc ListSessions(google.protobuf.Empty) returns (ListSessionsResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (common.v1.SuccessResponse);
+}

@@ -38,7 +38,11 @@ pub enum AppError {
 
     /// The server stopped with an I/O error.
     #[error("server error")]
-    Serve(#[source] std::io::Error),
+    Serve(#[from] std::io::Error),
+
+    /// The gRPC transport failed.
+    #[error("transport error")]
+    Transport(#[from] tonic::transport::Error),
 }
 
 /// Result alias used by `main` and the startup path.

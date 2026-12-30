@@ -34,15 +34,15 @@ use std::sync::Arc;
 
 use crate::models::{Profile, User};
 use crate::utils::token::generate_token_pair;
-use crate::{config::Config, extractor::request_context::RequestContext, repositories, utils::jwt};
+use crate::{config::Config, repositories, utils::jwt};
 use chrono::Utc;
+use common::request::RequestContext;
 use common::error::api::{ApiError, ApiResult};
 use contracts::auth_service::auth::{
     AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
-
 /// Looks up a user by email when present, otherwise by username.
 ///
 /// An unknown user is reported as [`ApiError::InvalidCredentials`], the same

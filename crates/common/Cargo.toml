@@ -34,3 +34,4 @@ thiserror.workspace = true
 
 # Validation
 validator.workspace = true
+tonic.workspace = true

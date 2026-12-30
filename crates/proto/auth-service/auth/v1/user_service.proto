@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package auth_service.auth.v1;
+
+import "google/protobuf/empty.proto";
+import "common/v1/common.proto";
+import "auth-service/auth/v1/dto.proto";
+
+service UserService {
+  rpc Me(google.protobuf.Empty) returns (MeResponse);
+  rpc DeleteMe(DeleteAccountRequest) returns (common.v1.SuccessResponse);
+  rpc Profile(ProfileRequest) returns (ProfileResponse);
+}

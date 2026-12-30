@@ -3,18 +3,94 @@
 //! These types are the wire format: a renamed field is a breaking API change.
 //! Normalisation, hashing, and token issuing belong to the service, not here.
 
-use std::sync::LazyLock;
 use chrono::{DateTime, Utc};
+use proto::auth_service::auth::v1 as pb;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+use tonic::Response;
 use uuid::Uuid;
 use validator::{Validate, ValidationError};
 
-pub static USERNAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[a-z0-9._]{3,30}$").unwrap()
-});
+pub static USERNAME_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z0-9._]{3,30}$").unwrap());
 
-fn validate_identifiers(email: Option<&str>, username: Option<&str>) -> Result<(), ValidationError> {
+fn to_pb_timestamp(dt: DateTime<Utc>) -> prost_types::Timestamp {
+    prost_types::Timestamp {
+        seconds: dt.timestamp(),
+        nanos: dt.timestamp_subsec_nanos() as i32,
+    }
+}
+
+fn from_pb_timestamp(ts: Option<prost_types::Timestamp>) -> DateTime<Utc> {
+    let ts = ts.unwrap_or_default();
+    let nanos = ts.nanos.max(0) as u32;
+    DateTime::<Utc>::from_timestamp(ts.seconds, nanos)
+        .unwrap_or_else(|| DateTime::<Utc>::from_timestamp(0, 0).unwrap())
+}
+
+fn parse_timestamp(value: &str) -> prost_types::Timestamp {
+    let dt = DateTime::parse_from_rfc3339(value)
+        .or_else(|_| DateTime::parse_from_rfc2822(value))
+        .map(|d| d.with_timezone(&Utc))
+        .unwrap_or_else(|_| DateTime::<Utc>::from_timestamp(0, 0).unwrap());
+    to_pb_timestamp(dt)
+}
+
+macro_rules! request_conv {
+    ($local:ty, $pb:ty, { $($field:ident),* $(,)? }) => {
+        impl From<$pb> for $local {
+            fn from(value: $pb) -> Self {
+                Self { $($field: value.$field),* }
+            }
+        }
+        impl From<$local> for $pb {
+            fn from(value: $local) -> Self {
+                Self { $($field: value.$field),* }
+            }
+        }
+        impl From<tonic::Request<$pb>> for $local {
+            fn from(value: tonic::Request<$pb>) -> Self {
+                value.into_inner().into()
+            }
+        }
+        impl From<$local> for tonic::Request<$pb> {
+            fn from(value: $local) -> Self {
+                tonic::Request::new(value.into())
+            }
+        }
+    };
+}
+
+macro_rules! response_conv {
+    ($local:ty, $pb:ty, { $($field:ident),* $(,)? }) => {
+        impl From<$pb> for $local {
+            fn from(value: $pb) -> Self {
+                Self { $($field: value.$field),* }
+            }
+        }
+        impl From<$local> for $pb {
+            fn from(value: $local) -> Self {
+                Self { $($field: value.$field),* }
+            }
+        }
+        impl From<tonic::Response<$pb>> for $local {
+            fn from(value: tonic::Response<$pb>) -> Self {
+                value.into_inner().into()
+            }
+        }
+        impl From<$local> for tonic::Response<$pb> {
+            fn from(value: $local) -> Self {
+                tonic::Response::new(value.into())
+            }
+        }
+    };
+}
+
+fn validate_identifiers(
+    email: Option<&str>,
+    username: Option<&str>,
+) -> Result<(), ValidationError> {
     let has_email = email.is_some_and(|s| !s.trim().is_empty());
     let has_username = username.is_some_and(|s| !s.trim().is_empty());
     match (has_email, has_username) {
@@ -48,6 +124,38 @@ pub struct LoginRequest {
     /// Policy is NOT enforced on login — only presence and a DoS bound.
     #[validate(length(min = 1, max = 128))]
     pub password: String,
+}
+
+impl From<pb::LoginRequest> for LoginRequest {
+    fn from(value: pb::LoginRequest) -> Self {
+        Self {
+            email: value.email,
+            username: value.username,
+            password: value.password,
+        }
+    }
+}
+
+impl From<LoginRequest> for pb::LoginRequest {
+    fn from(value: LoginRequest) -> Self {
+        pb::LoginRequest {
+            email: value.email,
+            username: value.username,
+            password: value.password,
+        }
+    }
+}
+
+impl From<tonic::Request<pb::LoginRequest>> for LoginRequest {
+    fn from(value: tonic::Request<pb::LoginRequest>) -> Self {
+        value.into_inner().into()
+    }
+}
+
+impl From<LoginRequest> for tonic::Request<pb::LoginRequest> {
+    fn from(value: LoginRequest) -> Self {
+        tonic::Request::new(value.into())
+    }
 }
 
 impl std::fmt::Debug for LoginRequest {
@@ -109,6 +217,40 @@ pub struct RegisterRequest {
     pub password: String,
 }
 
+impl From<pb::RegisterRequest> for RegisterRequest {
+    fn from(value: pb::RegisterRequest) -> Self {
+        Self {
+            name: value.name,
+            email: value.email,
+            username: value.username,
+            password: value.password,
+        }
+    }
+}
+
+impl From<tonic::Request<pb::RegisterRequest>> for RegisterRequest {
+    fn from(value: tonic::Request<pb::RegisterRequest>) -> Self {
+        value.into_inner().into()
+    }
+}
+
+impl From<RegisterRequest> for pb::RegisterRequest {
+    fn from(value: RegisterRequest) -> Self {
+        Self {
+            name: value.name,
+            email: value.email,
+            username: value.username,
+            password: value.password,
+        }
+    }
+}
+
+impl From<RegisterRequest> for tonic::Request<pb::RegisterRequest> {
+    fn from(value: RegisterRequest) -> Self {
+        tonic::Request::new(value.into())
+    }
+}
+
 /// Token pair returned by a successful login.
 ///
 /// The refresh token is shown to the client once and stored only as a digest, so
@@ -123,6 +265,38 @@ pub struct AuthResponse {
     pub refresh_token: TokenResponse,
 }
 
+impl From<pb::AuthResponse> for AuthResponse {
+    fn from(value: pb::AuthResponse) -> Self {
+        Self {
+            user: value.user.unwrap().into(),
+            access_token: value.access_token.unwrap().into(),
+            refresh_token: value.refresh_token.unwrap().into(),
+        }
+    }
+}
+
+impl From<Response<pb::AuthResponse>> for AuthResponse {
+    fn from(value: Response<pb::AuthResponse>) -> Self {
+        value.into_inner().into()
+    }
+}
+
+impl From<AuthResponse> for pb::AuthResponse {
+    fn from(value: AuthResponse) -> Self {
+        pb::AuthResponse {
+            user: Some(value.user.into()),
+            refresh_token: Some(value.refresh_token.into()),
+            access_token: Some(value.access_token.into()),
+        }
+    }
+}
+
+impl From<AuthResponse> for Response<pb::AuthResponse> {
+    fn from(value: AuthResponse) -> Self {
+        Response::new(value.into())
+    }
+}
+
 /// Response for `POST /api/v1/auth/login`.
 ///
 /// A normal login returns [`LoginResponse::Auth`] with the token pair. When MFA
@@ -135,6 +309,42 @@ pub enum LoginResponse {
     MfaRequired(MfaChallengeResponse),
 }
 
+impl From<pb::LoginResponse> for LoginResponse {
+    fn from(value: pb::LoginResponse) -> Self {
+        match value.result.unwrap() {
+            pb::login_response::Result::Auth(resp) => Self::Auth(AuthResponse::from(resp)),
+            pb::login_response::Result::MfaRequired(resp) => {
+                Self::MfaRequired(MfaChallengeResponse::from(resp))
+            }
+        }
+    }
+}
+
+impl From<Response<pb::LoginResponse>> for LoginResponse {
+    fn from(value: Response<pb::LoginResponse>) -> Self {
+        value.into_inner().into()
+    }
+}
+
+impl From<LoginResponse> for pb::LoginResponse {
+    fn from(value: LoginResponse) -> Self {
+        Self {
+            result: match value {
+                LoginResponse::Auth(resp) => Some(pb::login_response::Result::Auth(resp.into())),
+                LoginResponse::MfaRequired(resp) => {
+                    Some(pb::login_response::Result::MfaRequired(resp.into()))
+                }
+            },
+        }
+    }
+}
+
+impl From<LoginResponse> for Response<pb::LoginResponse> {
+    fn from(value: LoginResponse) -> Self {
+        Response::new(value.into())
+    }
+}
+
 /// Response when login needs a second factor before issuing tokens.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MfaChallengeResponse {
@@ -142,6 +352,24 @@ pub struct MfaChallengeResponse {
     pub mfa_required: bool,
     /// Short-lived token to send with `POST /api/v1/auth/mfa/verify`.
     pub mfa_token: String,
+}
+
+impl From<pb::MfaChallengeResponse> for MfaChallengeResponse {
+    fn from(value: pb::MfaChallengeResponse) -> Self {
+        Self {
+            mfa_required: value.mfa_required,
+            mfa_token: value.mfa_token,
+        }
+    }
+}
+
+impl From<MfaChallengeResponse> for pb::MfaChallengeResponse {
+    fn from(value: MfaChallengeResponse) -> Self {
+        Self {
+            mfa_required: value.mfa_required,
+            mfa_token: value.mfa_token,
+        }
+    }
 }
 
 /// Body for `POST /api/v1/auth/mfa/verify`.
@@ -155,14 +383,48 @@ pub struct VerifyMfaRequest {
     pub code: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TokenResponse {
     pub value: String,
     pub expires_in: u64,
-    pub kind: TokenKind
+    pub kind: TokenKind,
 }
 
-#[derive(Debug, Serialize, Deserialize, Eq, PartialEq)]
+impl From<pb::TokenResponse> for TokenResponse {
+    fn from(value: pb::TokenResponse) -> Self {
+        let kind: pb::TokenKind = pb::TokenKind::try_from(value.kind).unwrap_or_default();
+        let kind = match &kind {
+            pb::TokenKind::Unspecified => {
+                panic!("Unspecified token kind is not allowed")
+            }
+            pb::TokenKind::Bearer => TokenKind::Bearer,
+            pb::TokenKind::Refresh => TokenKind::Refresh,
+        };
+
+        Self {
+            value: value.value,
+            kind,
+            expires_in: value.expires_in,
+        }
+    }
+}
+
+impl From<TokenResponse> for pb::TokenResponse {
+    fn from(value: TokenResponse) -> Self {
+        let kind: i32 = match &value.kind {
+            TokenKind::Bearer => proto::auth_service::auth::v1::TokenKind::Bearer.into(),
+            TokenKind::Refresh => proto::auth_service::auth::v1::TokenKind::Refresh.into(),
+        };
+
+        Self {
+            value: value.value,
+            kind,
+            expires_in: value.expires_in,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Eq, PartialEq, Copy, Clone)]
 pub enum TokenKind {
     Bearer,
     Refresh,
@@ -172,7 +434,7 @@ pub enum TokenKind {
 ///
 /// Contains some `username` and `email`  from `users` table
 /// and `display_name` from `profiles` table
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct UserResponse {
     /// Name to display everywhere in the ui
     pub display_name: String,
@@ -180,6 +442,26 @@ pub struct UserResponse {
     pub username: String,
     /// email of the user from `users` table
     pub email: String,
+}
+
+impl From<pb::UserResponse> for UserResponse {
+    fn from(value: pb::UserResponse) -> Self {
+        Self {
+            display_name: value.display_name,
+            username: value.username,
+            email: value.email,
+        }
+    }
+}
+
+impl From<UserResponse> for pb::UserResponse {
+    fn from(value: UserResponse) -> Self {
+        Self {
+            username: value.username,
+            email: value.email,
+            display_name: value.display_name,
+        }
+    }
 }
 
 /// One active session, as returned by `GET /api/v1/auth/sessions`.
@@ -243,7 +525,7 @@ pub struct MeResponse {
     pub profile: MyProfileResponse,
 }
 
-#[derive(Debug,  Deserialize, Validate)]
+#[derive(Debug, Deserialize, Validate)]
 #[validate(schema(function = "validate_forgot_password_identifiers"))]
 pub struct ForgotPasswordRequest {
     #[validate(email(message = "email must be a valid email"))]
@@ -252,8 +534,13 @@ pub struct ForgotPasswordRequest {
     pub username: Option<String>,
 }
 
-fn validate_forgot_password_identifiers(forgot_password_request: &ForgotPasswordRequest) -> Result<(), ValidationError> {
-    validate_identifiers(forgot_password_request.username.as_deref(), forgot_password_request.email.as_deref())
+fn validate_forgot_password_identifiers(
+    forgot_password_request: &ForgotPasswordRequest,
+) -> Result<(), ValidationError> {
+    validate_identifiers(
+        forgot_password_request.username.as_deref(),
+        forgot_password_request.email.as_deref(),
+    )
 }
 
 #[derive(Debug, Serialize, Deserialize, Validate)]
@@ -437,6 +724,133 @@ impl std::fmt::Debug for RecoveryCodesRequest {
     }
 }
 
+impl From<pb::SessionResponse> for SessionResponse {
+    fn from(value: pb::SessionResponse) -> Self {
+        Self {
+            id: value.id,
+            user_agent: value.user_agent,
+            device_id: value.device_id,
+            peer_ip: value.peer_ip,
+            created_at: from_pb_timestamp(value.created_at).to_rfc3339(),
+            expires_at: from_pb_timestamp(value.expires_at).to_rfc3339(),
+            current: value.current,
+        }
+    }
+}
+
+impl From<SessionResponse> for pb::SessionResponse {
+    fn from(value: SessionResponse) -> Self {
+        Self {
+            id: value.id,
+            user_agent: value.user_agent,
+            device_id: value.device_id,
+            peer_ip: value.peer_ip,
+            created_at: Some(parse_timestamp(&value.created_at)),
+            expires_at: Some(parse_timestamp(&value.expires_at)),
+            current: value.current,
+        }
+    }
+}
+
+impl From<pb::MyUserResponse> for MyUserResponse {
+    fn from(value: pb::MyUserResponse) -> Self {
+        Self {
+            id: Uuid::parse_str(&value.id).unwrap_or_else(|_| Uuid::nil()),
+            username: value.username,
+            email: value.email,
+            email_verified_at: value.email_verified_at.map(|ts| from_pb_timestamp(Some(ts))),
+            created_at: from_pb_timestamp(value.created_at),
+            updated_at: from_pb_timestamp(value.updated_at),
+        }
+    }
+}
+
+impl From<MyUserResponse> for pb::MyUserResponse {
+    fn from(value: MyUserResponse) -> Self {
+        Self {
+            id: value.id.to_string(),
+            username: value.username,
+            email: value.email,
+            email_verified_at: value.email_verified_at.map(to_pb_timestamp),
+            created_at: Some(to_pb_timestamp(value.created_at)),
+            updated_at: Some(to_pb_timestamp(value.updated_at)),
+        }
+    }
+}
+
+impl From<pb::MyProfileResponse> for MyProfileResponse {
+    fn from(value: pb::MyProfileResponse) -> Self {
+        Self {
+            id: Uuid::parse_str(&value.id).unwrap_or_else(|_| Uuid::nil()),
+            name: value.name,
+            display_name: value.display_name,
+            avatar_url: value.avatar_url,
+            about: value.about,
+            updated_at: from_pb_timestamp(value.updated_at),
+        }
+    }
+}
+
+impl From<MyProfileResponse> for pb::MyProfileResponse {
+    fn from(value: MyProfileResponse) -> Self {
+        Self {
+            id: value.id.to_string(),
+            name: value.name,
+            display_name: value.display_name,
+            avatar_url: value.avatar_url,
+            about: value.about,
+            updated_at: Some(to_pb_timestamp(value.updated_at)),
+        }
+    }
+}
+
+impl From<pb::MeResponse> for MeResponse {
+    fn from(value: pb::MeResponse) -> Self {
+        Self {
+            user: value.user.expect("MeResponse.user is missing").into(),
+            profile: value.profile.expect("MeResponse.profile is missing").into(),
+        }
+    }
+}
+
+impl From<MeResponse> for pb::MeResponse {
+    fn from(value: MeResponse) -> Self {
+        Self {
+            user: Some(value.user.into()),
+            profile: Some(value.profile.into()),
+        }
+    }
+}
+
+impl From<tonic::Response<pb::MeResponse>> for MeResponse {
+    fn from(value: tonic::Response<pb::MeResponse>) -> Self {
+        value.into_inner().into()
+    }
+}
+
+impl From<MeResponse> for tonic::Response<pb::MeResponse> {
+    fn from(value: MeResponse) -> Self {
+        tonic::Response::new(value.into())
+    }
+}
+
+request_conv!(VerifyMfaRequest, pb::VerifyMfaRequest, { mfa_token, code });
+request_conv!(RefreshRequest, pb::RefreshRequest, { refresh_token });
+response_conv!(RefreshResponse, pb::RefreshResponse, { new_access_token });
+request_conv!(ForgotPasswordRequest, pb::ForgotPasswordRequest, { email, username });
+request_conv!(PasswordChangeRequest, pb::PasswordChangeRequest, { old_password, new_password });
+request_conv!(PasswordResetRequest, pb::PasswordResetRequest, { token, new_password });
+request_conv!(EmailVerifyRequest, pb::EmailVerifyRequest, { token });
+request_conv!(ChangeEmailRequest, pb::ChangeEmailRequest, { password, new_email });
+request_conv!(ChangeEmailConfirmRequest, pb::ChangeEmailConfirmRequest, { token });
+request_conv!(DeleteAccountRequest, pb::DeleteAccountRequest, { password });
+response_conv!(SetupTotpResponse, pb::SetupTotpResponse, { secret, otpauth_uri });
+request_conv!(EnableTotpRequest, pb::EnableTotpRequest, { code });
+response_conv!(EnableTotpResponse, pb::EnableTotpResponse, { recovery_codes });
+request_conv!(RecoveryCodesRequest, pb::RecoveryCodesRequest, { password, code });
+response_conv!(RecoveryCodesResponse, pb::RecoveryCodesResponse, { recovery_codes });
+request_conv!(DisableMfaRequest, pb::DisableMfaRequest, { password, code });
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -448,7 +862,6 @@ mod test {
             email: Some("some_email@gmail.com".to_string()),
             password: "password".to_string(),
         };
-
 
         req.validate().unwrap();
     }
