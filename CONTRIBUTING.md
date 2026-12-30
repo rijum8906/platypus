@@ -20,8 +20,9 @@ just dev-db-up        # dev Postgres on :5433
 just check            # cargo check for the whole workspace
 ```
 
-To run the service locally, start it from `apps/auth-service` so it loads the
-`.env` file there. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for every
+To run the stack locally, start `auth-service` from `apps/auth-service`,
+then start `api-gateway` from `apps/api-gateway` with the same
+`ACCESS_JWT_SECRET`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for every
 variable.
 
 ## Run the checks before you open a pull request
@@ -76,17 +77,22 @@ has already been applied to a shared database; add a new one instead.
 
 ## Adding a route
 
-To add a new endpoint to `auth-service`, follow the step-by-step guide in
-[docs/ADDING_A_NEW_ROUTE.md](docs/ADDING_A_NEW_ROUTE.md). It covers contracts,
-models, repositories, services, handlers, routes, tests, and the layering
-rules.
+To add a new endpoint, follow the step-by-step guide in
+[docs/ADDING_A_NEW_ROUTE.md](docs/ADDING_A_NEW_ROUTE.md). A full endpoint now
+touches `crates/proto`, `crates/contracts`, `auth-service` (service, repository,
+and gRPC method), and `api-gateway` (handler and route). The guide covers all
+of those layers and their tests.
 
 ## Tests
 
 - Unit tests go in the module they test, under `#[cfg(test)]`.
 - Service-level integration tests go in `apps/auth-service/tests/auth/service/`.
-- HTTP integration tests go in `apps/auth-service/tests/auth/http/`.
-- Each test uses `#[sqlx::test]`; do not share state between tests.
+- HTTP integration tests go in `apps/api-gateway/tests/auth_service/http/`.
+  Their harness starts an in-process auth-service gRPC server.
+- Each test uses `#[sqlx::test]`; do not share state between tests. Gateway
+  tests pass `migrations = "../auth-service/migrations"`.
+- Leave `RUST_TEST_THREADS = "4"` in `.cargo/config.toml`; more parallel tests
+  make sqlx's shared test pool time out.
 
 Add a test when you fix a bug or add behavior. A bug fix should include a test
 that fails without the fix.

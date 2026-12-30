@@ -1,11 +1,13 @@
 # Auth Service Roadmap
 
-Working list for `auth-service`. Add what you need to build. Keep each detail
-short.
+Working list for the auth domain. `auth-service` serves the domain over gRPC
+and `api-gateway` exposes the HTTP routes. Add what you need to build. Keep
+each detail short.
 
 ## How to use
 
-- Put new HTTP endpoints under **Routes to build**.
+- Put new HTTP routes under **Routes to build**. Add the matching gRPC RPC in
+  `auth-service`; see `docs/ADDING_A_NEW_ROUTE.md`.
 - Put supporting code under **Functions to build** when a route needs it.
 - Put larger ideas under **New features**.
 - Change `[ ]` to `[~]` when partial, and to `[x]` when code, route, and tests are done.
@@ -20,7 +22,7 @@ short.
 | `[~]` | `POST` | `/api/v1/auth/email/change` | Bearer | Verify the password, store the token, and send the confirmation link to the new address. |
 | `[~]` | `POST` | `/api/v1/auth/email/change/confirm` | None | Confirm the change, then send a notice to the old address. |
 | `[~]` | `POST` | `/api/v1/auth/email/verify/request` | Bearer | Store the token and send the verification link to the caller's email. |
-| `[ ]` | `PATCH` | `/api/v1/auth/me` | Bearer | Update `name`, `display_name`, `about`, or `avatar_url`. |
+| `[ ]` | `PATCH` | `/api/v1/users/me` | Bearer | Update `name`, `display_name`, `about`, or `avatar_url`. |
 | `[ ]` | `GET` | `/api/v1/auth/oauth/{provider}/start` | None | Redirect the browser to the provider with state and PKCE. |
 | `[ ]` | `GET` | `/api/v1/auth/oauth/{provider}/callback` | None | Exchange the code, find or create the user, and issue tokens. |
 | `[ ]` | `GET` | `/api/v1/auth/oauth/accounts` | Bearer | List linked providers. |
@@ -81,16 +83,16 @@ short.
 
 These routes exist and are done unless listed under **Routes to build or finish**.
 
-- `GET /api/health` — liveness probe.
+- `GET /api/health` — liveness probe on `api-gateway`.
 - `POST /api/v1/auth/register` — create user, profile, and session in one transaction.
 - `POST /api/v1/auth/login` — accept email or username. Return tokens, or an MFA challenge when MFA is enabled.
-- `POST /api/v1/auth/logout` — revoke the session in the token's `sid`.
-- `POST /api/v1/auth/logout-all` — revoke every session of the caller.
-- `GET /api/v1/auth/me` — return the caller's account and profile.
-- `DELETE /api/v1/auth/me` — verify the password, soft-delete the account, revoke sessions, and delete pending tokens.
-- `GET /api/v1/auth/profile/{profile_id}` — return public profile fields.
-- `GET /api/v1/auth/sessions` — list active sessions.
-- `DELETE /api/v1/auth/sessions/{session_id}` — revoke one session owned by the caller.
+- `POST /api/v1/sessions/logout` — revoke the session in the token's `sid`.
+- `POST /api/v1/sessions/logout-all` — revoke every session of the caller.
+- `GET /api/v1/users/me` — return the caller's account and profile.
+- `DELETE /api/v1/users/me` — verify the password, soft-delete the account, revoke sessions, and delete pending tokens.
+- `GET /api/v1/users/profile/{profile_id}` — return public profile fields.
+- `GET /api/v1/sessions` — list active sessions.
+- `DELETE /api/v1/sessions/{session_id}` — revoke one session owned by the caller.
 - `POST /api/v1/auth/password/change` — verify the current password, set a new one, and revoke other sessions.
 - `POST /api/v1/auth/password/reset` — consume a reset token, set the new password, and revoke all sessions.
 - `POST /api/v1/auth/email/verify` — consume a verification token and mark the email verified.
@@ -103,7 +105,9 @@ These routes exist and are done unless listed under **Routes to build or finish*
 ## Rules for new work
 
 - Validate all input in `contracts` before the service runs.
-- Follow the layers: contracts → handlers → services → repositories → models. Keep SQL in repositories.
+- Follow the layers: contracts → proto → gateway handlers → gRPC → services →
+  repositories → models. Keep SQL in repositories and HTTP types in the
+  gateway.
 - Store only digests of refresh and one-time tokens. Consume one-time tokens with one atomic statement.
 - Reject deleted and suspended accounts on every credential check.
 - Revoke sessions on password change, password reset, email change, and account delete.

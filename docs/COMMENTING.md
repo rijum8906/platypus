@@ -172,7 +172,7 @@ statement is what keeps modules honest.
 //!
 //! Does NOT belong here: business logic, HTTP concerns, `RequestContext`,
 //! or anything that knows what a "request" is. If you need one of those,
-//! you're in the wrong layer — see `services/` and `extractor/`.
+//! you're in the wrong layer — see `services/` and the gateway's `extractors/`.
 ```
 
 The `Does NOT belong here` line is what prevents the repository from

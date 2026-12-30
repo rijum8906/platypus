@@ -4,7 +4,7 @@ Source: `apps/auth-service/src/services/profile/mod.rs`
 
 This module exposes only one function: `profile`. There is no update, delete, or list function in `services/profile` yet.
 
-## `services::profile::profile` — `GET /api/v1/auth/profile/{profile_id}`
+## `services::profile::profile` — `GET /api/v1/users/profile/{profile_id}`
 
 File: `profile.rs`
 
@@ -14,7 +14,7 @@ File: `profile.rs`
 
 The response type `ProfileResponse` only has `name`, `about`, and `avatar_url`, so internal fields (`id`, `user_id`, `display_name`, timestamps) cannot be returned. The HTTP test `http_profile_returns_only_public_fields` asserts those fields are absent from the JSON, and `http_profile_returns_null_for_unset_optional_fields` checks that unset fields serialize as `null`.
 
-Path parsing and status codes are covered by handler tests in `tests/auth/http/profile.rs`:
+Path parsing and status codes are covered by gateway handler tests in `apps/api-gateway/tests/auth_service/http/profile.rs`:
 
 - `http_profile_returns_400_for_a_malformed_id` : A non-UUID path segment returns `400` with code `VALIDATION_FAILED` and field `profile_id`.
 - `http_profile_returns_404_for_an_unknown_id` : Unknown profile id returns `404`.

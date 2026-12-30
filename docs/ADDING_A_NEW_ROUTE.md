@@ -1,33 +1,43 @@
 # Adding a new route
 
-This guide walks through adding an endpoint to `auth-service`, from the
-request and response types down to the route and its tests. It follows the
-layering the codebase uses:
+This guide walks through adding an endpoint to the current architecture: an
+HTTP route in `api-gateway` backed by a gRPC method in `auth-service`. It
+follows the layers the workspace uses:
 
 ```text
-crates/contracts/  ← request/response types (shared with clients)
-handlers/          ← HTTP: extract, call service, map to response
-services/          ← business logic: transactions, rules, error mapping
-repositories/      ← SQL: the only place that queries the database
-models/            ← row structs (FromRow), not API contracts
+crates/proto/       ← proto messages and the gRPC service definition
+crates/contracts/   ← JSON request/response types + proto conversions
+api-gateway/
+  routes/           ← HTTP path -> handler, public and private route groups
+  middlewares/      ← verify the bearer JWT, insert AccessClaims
+  extractors/       ← read headers, peer IP, and verified claims from HTTP
+  handlers/         ← HTTP <-> gRPC: extract, call client, map to response
+auth-service/
+  grpc/             ← gRPC request -> RequestContext/AccessClaims -> service
+  services/         ← business logic: validation, transactions, rules
+  repositories/     ← SQL: the only place that queries the database
+  models/           ← row structs (FromRow), not API contracts
 ```
 
-The rule of thumb: **handlers do HTTP, services do business logic,
-repositories do SQL.** If you are about to put a `SELECT` in a handler, or a
-`StatusCode` in a service, you are in the wrong layer.
+The rule of thumb: **`api-gateway` does HTTP, `auth-service` does business
+logic, repositories do SQL.** The gateway never queries the database, and
+`auth-service` never serves HTTP. If you put a `StatusCode` in `auth-service`
+or a `SELECT` in the gateway, you are in the wrong layer.
 
-The examples below add a hypothetical display-name endpoint. Use the existing
-code as a reference: `services::auth::register` and
-`services::auth::change_password` for service patterns, and
-`handlers::auth::change_email` for handler and route wiring.
+The examples below add a hypothetical display-name endpoint
+(`POST /api/v1/users/display-name`) to `UserService`. Use the existing code as
+a reference: `services::profile::profile` for service patterns,
+`grpc::user::UserServiceImpl` for gRPC methods, and
+`handlers::user::v1::me` plus `routes::api::v1::user::user_routes` for
+gateway wiring.
 
 ---
 
 ## 1. Define the request and response types
 
 Put them in `crates/contracts/src/auth_service/<area>/mod.rs`, not in the
-service crate. Contracts are shared with clients, so they must not depend on
-`sqlx` or any server-only type.
+service crate. Contracts are the JSON wire shape shared by the gateway and
+clients, so they must not depend on `sqlx` or any server-only type.
 
 ```rust
 #[derive(Debug, Deserialize, Validate)]
@@ -63,7 +73,89 @@ Rules:
 
 ---
 
-## 2. Add or extend the row model
+## 2. Add the proto message and RPC
+
+Proto definitions live in `crates/proto/auth-service/auth/v1/`:
+
+- `dto.proto` holds the request and response messages.
+- `auth_service.proto`, `session_service.proto`, and `user_service.proto` hold
+  the service definitions.
+
+Add the messages to `dto.proto`:
+
+```proto
+message SetDisplayNameRequest {
+  string display_name = 1;
+}
+
+message SetDisplayNameResponse {
+  string display_name = 1;
+}
+```
+
+Add the RPC to the matching service in `user_service.proto`:
+
+```proto
+service UserService {
+  rpc SetDisplayName(SetDisplayNameRequest) returns (SetDisplayNameResponse);
+  // ... existing RPCs
+}
+```
+
+Pick the service that fits the area: `AuthService` for login, registration,
+password, email, and MFA; `SessionService` for sessions and logout;
+`UserService` for the current user, account deletion, and profiles.
+
+`crates/proto/build.rs` compiles the listed proto files with
+`tonic-prost-build` into Rust client and server code. Run `cargo check -p proto`
+to regenerate and verify the messages.
+
+Rules:
+
+- **Use proto3 and lower_snake_case field names.** Field numbers are the wire
+  contract; never reuse a number you deleted.
+- **Use `google.protobuf.Timestamp` for timestamps** and convert them in
+  `contracts`, not in the service.
+- **Use `common.v1.SuccessResponse`** for RPCs with no response body instead
+  of creating an empty message.
+- If an RPC returns a message whose name does not end in `Response`, add
+  `// buf:lint:ignore RPC_RESPONSE_STANDARD_NAME` as the existing RPCs do.
+
+---
+
+## 3. Add the proto/contract conversions
+
+`contracts` is the only crate that knows both the proto types and the JSON
+types. Implement `From` in both directions in the same module as the contract
+types. For plain field-for-field messages, the `request_conv!` and
+`response_conv!` macros in `crates/contracts/src/auth_service/auth/mod.rs`
+generate the conversions, including `tonic::Request` and `tonic::Response`
+wrappers:
+
+```rust
+request_conv!(SetDisplayNameRequest, pb::SetDisplayNameRequest, { display_name });
+response_conv!(SetDisplayNameResponse, pb::SetDisplayNameResponse, { display_name });
+```
+
+The macros are private to `auth/mod.rs`. In other modules (`profile/mod.rs`,
+`session.rs`), write the `impl From` blocks by hand, like `ProfileResponse`
+does. Include `From<tonic::Response<pb::X>>` and `From<Local> for
+tonic::Response<pb::X>` for responses, and `From<tonic::Request<pb::X>>` and
+`From<Local> for tonic::Request<pb::X>` for requests. Then the gateway can
+write `let req: tonic::Request<pb::X> = body.into();` and the gRPC layer can
+write `Ok(resp.into())`.
+
+Rules:
+
+- Keep the JSON field names unchanged. Proto field names are snake_case, which
+  matches the existing JSON contracts.
+- Convert absent proto `optional` fields to `Option<T>` and absent message
+  fields explicitly (see `MeResponse` and `AuthResponse`).
+- Do not put validation or business logic in conversions.
+
+---
+
+## 4. Add or extend the row model
 
 If the endpoint reads a table that has no model struct yet, add one in
 `apps/auth-service/src/models/mod.rs`. Models mirror the table columns and
@@ -80,7 +172,7 @@ migration for existing databases).
 
 ---
 
-## 3. Write the repository function(s)
+## 5. Write the repository function(s)
 
 Put the SQL in `apps/auth-service/src/repositories/<table>/mod.rs`. Every
 function follows the same shape:
@@ -132,7 +224,7 @@ Rules:
 
 ---
 
-## 4. Write the service function
+## 6. Write the service function
 
 Put the business logic in `apps/auth-service/src/services/<area>/mod.rs`. The
 service:
@@ -141,7 +233,7 @@ service:
 - opens a transaction when it does more than one write,
 - maps "row not found", "wrong owner", and "wrong state" to the correct
   `ApiError`,
-- returns a contract type, not a model.
+- returns a contract type, not a model or a proto type.
 
 ```rust
 pub async fn set_display_name(
@@ -194,13 +286,52 @@ Rules:
 
 ---
 
-## 5. Write the handler
+## 7. Add the gRPC method
 
-Put the HTTP glue in `apps/auth-service/src/handlers/<area>.rs`. The handler is
-thin: extract, call the service, return the response.
+Implement the RPC in the matching file under `apps/auth-service/src/grpc/`:
+`auth.rs`, `session.rs`, or `user.rs`. The method is thin: read context,
+convert the proto request, call the service, convert the response.
 
 ```rust
-/// `POST /api/v1/auth/profile/display-name`
+async fn set_display_name(
+    &self,
+    request: Request<pb::SetDisplayNameRequest>,
+) -> Result<Response<pb::SetDisplayNameResponse>, Status> {
+    let claims = access_claims(&request, &self.config)?;
+    let req: SetDisplayNameRequest = request.into_inner().into();
+    let resp = services::profile::set_display_name(&self.pg_pool, claims, req).await?;
+    Ok(resp.into())
+}
+```
+
+Rules:
+
+- **Use the shared helpers in `grpc/mod.rs`**:
+  - `request_context(&request)?` rebuilds `RequestContext` from metadata.
+    Use it for RPCs that record the client IP, user agent, or device id.
+  - `access_claims(&request, &self.config)?` reads the `authorization`
+    metadata, verifies the access JWT, and returns `AccessClaims`. Use it for
+    every protected RPC.
+  - `parse_uuid("field", &value)?` turns a path id string into a `Uuid` and
+    returns a validation error when it is malformed.
+  - `success()` builds the `common.v1.SuccessResponse` reply.
+- **Call services, not repositories.** The gRPC layer has no business logic.
+- **Errors convert automatically.** The service returns `ApiError`. The `?`
+  operator converts it to `tonic::Status` with `error-code` metadata (and
+  `field-errors` for validation). Do not build `Status` values by hand.
+- **No `StatusCode`, `Json`, or HTTP extractors here.** This crate serves gRPC
+  only.
+
+---
+
+## 8. Write the gateway handler
+
+Put the HTTP glue in `apps/api-gateway/src/handlers/<area>/v1/`. The handler
+is thin: extract, forward metadata and the bearer header, call the gRPC
+client, return the JSON response.
+
+```rust
+/// `POST /api/v1/users/display-name`
 ///
 /// Sets the caller's display name.
 ///
@@ -210,84 +341,136 @@ thin: extract, call the service, return the response.
 /// - `404` ([`ApiError::NotFound`]) when the caller has no profile.
 /// - `500` when the update fails.
 pub async fn set_display_name(
-    State(state): State<AppState>,
-    access_claims: AccessClaims,
-    Json(req): Json<SetDisplayNameRequest>,
+    State(mut app_state): State<AppState>,
+    request_context: RequestContext,
+    headers: HeaderMap,
+    Json(body): Json<SetDisplayNameRequest>,
 ) -> ApiResult<Json<SetDisplayNameResponse>> {
-    let res =
-        services::profile::set_display_name(&state.db, access_claims, req).await?;
-    Ok(Json(res))
+    let mut req: tonic::Request<pb::SetDisplayNameRequest> = body.into();
+    request_context.insert_into_metadata(req.metadata_mut());
+    let req = add_auth_header(req, &headers);
+    let resp = app_state.user_service.set_display_name(req).await?;
+    Ok(Json(resp.into()))
 }
 ```
 
 Rules:
 
-- **Extractor order matters.** Put `State`, `AccessClaims`, `RequestContext`,
+- **Extractor order matters.** Put `State`, `RequestContext`, `AccessClaims`,
   `Path`, and `HeaderMap` first; put `Json` or another body extractor last.
   Axum checks this at compile time.
+- **Forward the request context.** Call
+  `request_context.insert_into_metadata(req.metadata_mut())` on every RPC
+  that needs client metadata. It sends `user-agent`, `x-device-id`, and
+  `x-forwarded-for` (the gateway's peer IP) as gRPC metadata.
+- **Forward the bearer token.** For protected routes, call
+  `add_auth_header(req, &headers)`. For a route with no request body, use the
+  shared helper `empty_request::<()>(&request_context, &headers)`. Both helpers
+  live in `apps/api-gateway/src/handlers/mod.rs`.
+- **Call the right client** on `AppState`: `auth_service`, `session_service`,
+  or `user_service`. The state holds all three gRPC clients.
+- **Map gRPC errors automatically.** The `?` operator converts
+  `tonic::Status` back to the original `ApiError` variant through the
+  `error-code` metadata. Do not map status codes by hand.
 - **Call `req.validate()?` in the service**, not the handler. Validation is
   business logic.
 - **Return `ApiResult<Json<T>>`**, or `ApiResult<StatusCode>` for `204 No
-  Content`. `ApiError` implements `IntoResponse`, so do not map status codes
-  by hand. Note that `ApiError::Validation` maps to `400`, not `422`.
+  Content`. Note that `ApiError::Validation` maps to `400`, not `422`.
 - **Document the route, method, and `# Errors`** with the status code and the
   `ApiError` variant.
-- **No business logic in the handler.** Permission checks and state rules
-  belong in the service.
 - **Do not log request bodies** that may contain passwords or tokens. Logging
   the route result with a request id is enough.
 
+The gateway extractors are local newtype wrappers
+(`apps/api-gateway/src/extractors/request_context.rs` and
+`access_claims.rs`) around the shared `common` types. Rust's orphan rules do
+not allow the gateway to implement Axum traits for types from `common`. Use
+`Deref` access to the inner `RequestContext` or `AccessClaims`.
+
 ---
 
-## 6. Wire the route
+## 9. Wire the route
 
-Routes live in `apps/auth-service/src/routes/v1/auth.rs`, not in the handler
-file. The router functions take `AppState` and return `Router<AppState>`.
-The root `routes::router(state)` function applies `.with_state(state)` once.
+Routes live in `apps/api-gateway/src/routes/api/v1/`. Auth routes are split
+by area in `auth/{email,password,mfa}.rs`, sessions live in `session.rs`, and
+users in `user.rs`. Each module exposes functions that take `AppState` and
+return `Router<AppState>`, except the auth sub-modules, which return
+`public_routes()` / `private_routes()` routers merged by `auth::auth_routes`.
+
+Add the route to the private router when it needs an `AccessClaims` argument:
 
 ```rust
-pub fn api_v1_auth(state: AppState) -> Router<AppState> {
-    let private = Router::new()
-        .route("/profile/display-name", post(handlers::auth::set_display_name))
-        .route_layer(middleware::from_fn_with_state(
-            state,
-            middlewares::auth::require_auth,
-        ));
-
-    Router::new()
-        .route("/login", post(handlers::auth::login))
-        .merge(private)
-}
+let private: Router<AppState> = Router::new()
+    .route(
+        "/users/me",
+        get(handlers::user::v1::me).delete(handlers::user::v1::delete_me),
+    )
+    .route(
+        "/users/display-name",
+        post(handlers::user::v1::set_display_name),
+    )
+    .route_layer(middleware::from_fn_with_state(
+        state,
+        middlewares::auth::require_auth,
+    ));
 ```
 
-Use the `private` router (or a new `Router` with the same `route_layer`) for
-routes that need an `AccessClaims` argument. Put public routes in the merged
-`Router::new()` chain. The middleware injects `AccessClaims`; the handler does
-not extract the bearer token itself.
+The private guard is
+`middleware::from_fn_with_state(state, middlewares::auth::require_auth)`. It
+rejects a missing, expired, or invalid access token with `401`, then inserts
+`AccessClaims` into the request extensions. Public routes go in the merged
+`Router::new()` chain without the layer. The gateway still forwards the
+`authorization` header, and `auth-service` verifies the token again on its
+protected RPCs. Do not drop either check.
 
-If you add a new route module, mount it in `src/routes/v1/mod.rs` with `.nest`
-and pass `state` through.
+Route prefixes:
 
-The extractor types must match the router state. A handler that takes
-`State<AppState>` needs a router whose state type is `AppState` before
-`.with_state` is called. In this crate that is what `api_v1_auth` and
-`api_v1` return; `router` then closes the state to `Router<()>`.
+| Area | Prefix | Route file |
+|------|--------|------------|
+| Auth | `/api/v1/auth` | `routes/api/v1/auth/{mod,email,password,mfa}.rs` |
+| Sessions | `/api/v1/sessions` | `routes/api/v1/session.rs` |
+| Users | `/api/v1/users` | `routes/api/v1/user.rs` |
+| Health | `/api/health` | `routes/api/health.rs` |
+
+If you add a new route module, mount it in
+`apps/api-gateway/src/routes/api/v1/mod.rs` with `.nest` or `.merge` and pass
+`state` through.
 
 ---
 
-## 7. Write the tests
+## 10. Write the tests
 
-Follow the pattern in `apps/auth-service/tests/auth/`:
+Service tests stay in `apps/auth-service/tests/auth/service/`. HTTP tests for
+the gateway live in `apps/api-gateway/tests/auth_service/http/`.
 
-- Service tests go in `tests/auth/service/<area>/<function_name>.rs`. Each file
-  tests one service function.
-- HTTP tests go in `tests/auth/http/<endpoint>.rs`. They call the real router
-  through `tower::ServiceExt::oneshot`.
-- Register a new test module in the matching `mod.rs`.
-- Shared fixtures live in `tests/common/mod.rs` (`seed_user`, `test_config`,
-  `test_context`).
+### Service tests
 
-For each new service function, cover:
+Follow the existing pattern in `apps/auth-service/tests/auth/service/`:
+
+- Put one file per service function in
+  `tests/auth/service/<area>/<function_name>.rs`.
+- Register the module in the matching `mod.rs`.
+- Shared fixtures (`seed_user`, `test_config`, `test_context`) live in
+  `apps/auth-service/tests/common/mod.rs`.
+- Call the service function directly and use `#[sqlx::test]`.
+
+### HTTP tests
+
+Follow the existing pattern in `apps/api-gateway/tests/auth_service/http/`:
+
+- Put one file per endpoint in `tests/auth_service/http/<endpoint>.rs` and
+  register it in `http/mod.rs`.
+- The shared harness in `apps/api-gateway/tests/auth_service/common/mod.rs`
+  starts an in-process `auth-service` gRPC server on a random port against the
+  test pool, connects the gateway clients, and builds the real gateway router.
+  Use `crate::common::{app, seed_user, test_config}`.
+- The gateway has no migrations directory. Use
+  `#[sqlx::test(migrations = "../auth-service/migrations")]` so sqlx applies
+  the auth-service migrations to the throwaway test database.
+- Drive the router with `tower::ServiceExt::oneshot` and assert on status and
+  JSON, same as before.
+
+For each new function, cover:
 
 - **The happy path**, including the response and stored database state.
 - **Every error branch** the function can return (`Validation`,
@@ -300,16 +483,6 @@ For each new service function, cover:
   back. See the rollback tests in `change_password.rs`, `reset_password.rs`,
   and `confirm_change_email.rs`.
 
-Use `#[sqlx::test]` so every test gets a fresh database created from the
-migrations. Each test file starts with the function label block used across
-the suite:
-
-```rust
-// ============================================================
-// services::auth::change_email — POST /api/v1/auth/email/change
-// ============================================================
-```
-
 Update `tests/auth/service/<area>/TEST_COVERAGE.md` in the same change. Add
 one line for every test:
 
@@ -320,20 +493,30 @@ one line for every test:
 
 A reader should be able to see what is covered without opening the test file.
 
+### Test threads
+
+`.cargo/config.toml` sets `RUST_TEST_THREADS = "4"`. sqlx shares one master
+pool of 20 connections across all `#[sqlx::test]` tests, and each test pool
+can open up to 5. With more threads, parallel runs fail with `PoolTimedOut`.
+Leave this value at 4 or lower.
+
 ---
 
-## 8. Run the checks
+## 11. Run the checks
 
 ```sh
+cargo check -p proto                    # regenerate and compile proto code
 just migrate-new auth-service add_something   # only if you added a migration
 just migrate-run auth-service                 # apply it to the dev database
-just test-integration auth-service            # starts the test DB automatically
+just test-integration auth-service            # service tests, starts the test DB
+just test-integration api-gateway             # gateway HTTP tests
 just test-unit auth-service
 just lint                                     # fmt-check + clippy -D warnings
 just check
 ```
 
-`just test-integration auth-service <filter>` runs a subset, for example
+`just test-integration <crate> <filter>` runs a subset, for example
+`just test-integration api-gateway login` or
 `just test-integration auth-service change_email`. `just test-all` runs unit
 and integration tests for the whole workspace.
 
@@ -355,7 +538,7 @@ concrete error. Common causes:
 
 - The router is already `.with_state`-ed to `Router<()>`, but the handler takes
   `State<AppState>`. Build routes as `Router<AppState>` before the root
-  `router(state)` calls `.with_state(state)`.
+  `build_router(state)` calls `.with_state(state)`.
 - The return type is `ApiResult<T>` where `T` does not implement
   `IntoResponse`; wrap JSON in `Json<T>` or return `StatusCode`.
 - A non-`Send` value is held across an `.await`; the future is not `Send` and
@@ -366,15 +549,29 @@ concrete error. Common causes:
 log the error and capture the caller location, or rely on `?` from
 `sqlx::Error` and `validator::ValidationErrors`. See `crates/common/src/error/api.rs`.
 
+**`From<pb::X> for X` is missing, or a handler cannot convert a request** —
+you added the contract type or proto message but did not add the `From`
+conversions in `crates/contracts`. Add both directions, including the
+`tonic::Request`/`tonic::Response` wrappers. See step 3.
+
+**The gateway returns `INTERNAL_SERVER_ERROR` with a generic message** — the
+`tonic::Status` did not carry `error-code` metadata, so the gateway fell back
+to mapping only the gRPC code. Check that the auth-service returns `ApiError`
+through `?` and does not construct `Status` values by hand. See
+`crates/common/src/error/api.rs`.
+
 **A repository call does not accept `&mut tx`** — make the function generic
 over `PgExecutor<'e>`, then pass `&mut *tx` to reborrow the `Transaction` as a
 `&mut PgConnection`.
 
-**A test fails with a missing table or extension** — `#[sqlx::test]` creates a
-fresh database and runs migrations. Check that the migration is in
-`apps/auth-service/migrations/` and that the test database is running
-(`just test-integration` starts it; a direct `cargo test` needs
-`just test-db-up` first).
+**A gateway test fails with a missing table or extension** — use
+`#[sqlx::test(migrations = "../auth-service/migrations")]` on the test. The
+gateway crate has no `migrations/` directory of its own.
+
+**Integration tests fail with `PoolTimedOut`** — too many tests are running at
+once for sqlx's shared master pool. Keep `RUST_TEST_THREADS` at 4 in
+`.cargo/config.toml`, and start the test database
+(`just test-db-up` or `just test-integration <crate>`).
 
 ---
 
@@ -382,15 +579,17 @@ fresh database and runs migrations. Check that the migration is in
 
 | Put this in... | Not here |
 |---|---|
-| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | `services/` or `handlers/` |
+| Proto messages and RPCs | `contracts/` or services |
+| `From` conversions between proto and contracts | services or handlers |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | `services/`, `grpc/`, or `handlers/` |
 | `pool.begin()` and `commit()` | `repositories/` (repositories take an executor) |
-| `StatusCode`, `Json`, `HeaderMap`, `Path` | `services/` |
-| Reading `AccessClaims` (`user_id(&claims)?`) | `repositories/` |
-| Argon2 hash and verify | `contracts/` |
-| `Uuid` for ids in new contracts | `String` ids in new request bodies |
+| Business rules and request validation (`req.validate()?`) | `grpc/`, `handlers/`, or `repositories/` |
+| `RequestContext` / `AccessClaims` parsing from gRPC metadata | `services/` or `repositories/` |
+| `StatusCode`, `Json`, `HeaderMap`, `Path` | `auth-service` (gRPC only) |
+| `AccessClaims` (`user_id(&claims)?`) | `repositories/` |
+| Argon2 hash and verify | `contracts/` or `api-gateway` |
 | `ApiResult` with database errors mapped | `sqlx::Result` in service signatures |
-| Request validation (`req.validate()?`) | `handlers/` |
-| Transactions and multi-write rules | `repositories/` or `handlers/` |
-| `# Errors` doc comments | every public service, repository, and handler function |
-| Route definitions | `routes/v1/`, not inside handlers |
+| Route definitions | `routes/api/v1/`, not inside handlers |
+| gRPC metadata forwarding and bearer header forwarding | `handlers/` in the gateway |
+| `# Errors` doc comments | every public service, repository, handler, and gRPC function |
 | Secrets, hashes, and raw tokens | logs, responses, or error messages |

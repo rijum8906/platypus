@@ -7,6 +7,35 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- `api-gateway` app: Axum HTTP API for auth, sessions, and users. It verifies
+  the access JWT on private routes and calls `auth-service` over gRPC.
+- `proto` crate with `AuthService`, `SessionService`, and `UserService` gRPC
+  definitions and generated tonic clients and servers.
+- Shared `RequestContext` and `AccessClaims` types in `common`, plus gRPC
+  metadata forwarding from the gateway.
+- gRPC error metadata (`error-code`, `field-errors`) so the gateway rebuilds
+  the same `ApiError` variant from a `tonic::Status`.
+- Decision record 0002: api-gateway over gRPC auth-service.
+
+### Changed
+
+- `auth-service` is now gRPC-only and no longer serves HTTP routes, handlers,
+  extractors, middleware, or the `/health` probe.
+- API routes moved under `/api/v1/auth`, `/api/v1/sessions`, and
+  `/api/v1/users`. The HTTP health probe is `/api/health` on the gateway.
+- HTTP integration tests moved to `apps/api-gateway/tests/auth_service/http/`
+  and run against an in-process auth-service gRPC server.
+- Session `peer_ip` responses now use the plain IP address.
+- `.cargo/config.toml` sets `RUST_TEST_THREADS = "4"` to keep sqlx test pools
+  inside the shared connection limit.
+
+### Documentation
+
+- Updated README, architecture, deployment, contributing, commenting, and
+  adding-a-route docs for the gateway + gRPC architecture.
+
 ## [0.1.0] - 2026-12-24
 
 First working baseline: an authentication service with registration, login,

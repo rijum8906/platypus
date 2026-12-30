@@ -45,7 +45,7 @@ Note: this version does not rotate the refresh token. It issues a new access tok
 - `refresh_rejects_an_expired_session` : Expired session returns `TokenExpired`.
 - `refresh_rejects_an_empty_token` : Empty refresh token fails validation.
 
-## `services::auth::me` — `GET /api/v1/auth/me`
+## `services::auth::me` — `GET /api/v1/users/me`
 
 File: `me.rs`
 
@@ -54,7 +54,7 @@ File: `me.rs`
 - `me_rejects_an_unknown_user` : Unknown user id returns `TokenInvalid`.
 - `me_rejects_a_malformed_subject` : Non-UUID `sub` claim returns `InvalidAuth`.
 
-## `services::auth::delete_me` — `DELETE /api/v1/auth/me`
+## `services::auth::delete_me` — `DELETE /api/v1/users/me`
 
 File: `delete_me.rs`
 
