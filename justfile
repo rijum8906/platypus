@@ -279,7 +279,7 @@ run crate: dev-db-up
 # Build + run the full stack in Docker
 run-docker:
     {{ compose }} up -d --build
-    @echo "auth-service: http://localhost:3001"
+    @echo "api-gateway: http://localhost:8080"
 
 # Rebuild all service images
 docker-build:
@@ -298,13 +298,13 @@ docker-down-v:
     {{ compose }} down -v
 
 # --- Smoke test -------------------------------------------------------------
-# Curl /health and /auth/login (service must be running)
+# Curl /api/health and /api/v1/auth/login on the gateway (gateway must be running)
 smoke:
-    @echo "GET /health"
-    @curl -fsS http://localhost:3001/health && echo
+    @echo "GET /api/health"
+    @curl -fsS http://localhost:8080/api/health && echo
     @echo "POST /api/v1/auth/login (expect 401 — no seed user)"
     @curl -sS -o /dev/null -w "%{http_code}\n" \
-        -X POST http://localhost:3001/api/v1/auth/login \
+        -X POST http://localhost:8080/api/v1/auth/login \
         -H 'content-type: application/json' \
         -d '{"email":"nobody@example.com","password":"x"}'
 

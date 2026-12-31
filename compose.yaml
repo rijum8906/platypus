@@ -74,9 +74,9 @@ services:
       PG_PASS: postgres
       PG_DB: auth_service
       HOST: 0.0.0.0
-      PORT: "3001"
+      PORT: "80"
       ACCESS_JWT_SECRET: ${ACCESS_JWT_SECRET:-dev-access-secret-change-in-prod}
-      REFRESH_JWT_SECRET: ${REFRESH_JWT_SECRET:-dev-refresh-secret-change-in-prod}
+      SCOPED_JWT_SECRET: ${SCOPED_JWT_SECRET:-dev-scoped-secret-change-in-prod}
       # REDIS_URL: redis://redis:6379
     depends_on:
       auth-db:
@@ -84,7 +84,7 @@ services:
       # redis:
       #   condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:3001/health"]
+      test: ["CMD-SHELL", "nc -z localhost 80"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -93,7 +93,33 @@ services:
       - backend
       - frontend
     ports:
-      - "3001:3001"
+      - "3001:80"
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: apps/api-gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      HOST: 0.0.0.0
+      PORT: "8080"
+      AUTH_SERVICE_URL: http://auth-service
+      ACCESS_JWT_SECRET: ${ACCESS_JWT_SECRET:-dev-access-secret-change-in-prod}
+    depends_on:
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - backend
+      - frontend
+    ports:
+      - "8080:8080"
 
 # =============================================================================
 volumes:

@@ -14,3 +14,4 @@ prost-types.workspace = true
 
 [build-dependencies]
 tonic-prost-build = "0.14.11"
+protoc-bin-vendored = "3.3.0"

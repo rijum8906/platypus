@@ -34,7 +34,7 @@ RUN cargo build --release --bin ${SERVICE}
 FROM debian:bookworm-slim AS runtime
 ARG SERVICE
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates curl netcat-openbsd \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --system --create-home --shell /usr/sbin/nologin app
 COPY --from=builder /app/target/release/${SERVICE} /usr/local/bin/service
@@ -43,6 +43,6 @@ COPY --from=builder /app/apps/${SERVICE}/migrations /app/migrations
 USER app
 WORKDIR /app
 ENV MIGRATIONS_DIR=/app/migrations
-EXPOSE 3000
+EXPOSE 3001
 ENTRYPOINT ["/usr/local/bin/service"]
 

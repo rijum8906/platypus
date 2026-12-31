@@ -54,7 +54,7 @@ same name in `apps/auth-service/src/config.rs`. Use these exact names:
 | `PG_DB` | yes | — | Database name. |
 | `PG_SSLMODE` | no | `disable` | `sslmode` query parameter on the connection URL. |
 | `ACCESS_JWT_SECRET` | yes | — | HMAC secret for access tokens. Must match the gateway. |
-| `REFRESH_JWT_SECRET` | yes | — | Scoped token secret (`scoped_jwt_secret` in config). |
+| `SCOPED_JWT_SECRET` | yes | — | HMAC secret for scoped tokens (email verify, password reset, email change, MFA challenge). |
 | `ACCESS_TOKEN_TTL` | no | `600` | Access token lifetime in seconds. |
 | `REFRESH_TOKEN_TTL` | no | `1296000` | Refresh token lifetime in seconds (15 days). |
 | `SCOPED_TOKEN_TTL` | no | `600` | Scoped token lifetime in seconds. |
@@ -73,9 +73,6 @@ The config loader maps the same way in `apps/api-gateway/src/config.rs`:
 | `RUST_LOG` | no | `info` | Log filter for the tracing subscriber. |
 
 Process environment variables win over values in `.env`.
-
-The `.env.example` file in `apps/auth-service/` has `PG_PASSWORD`, but the code
-reads `PG_PASS`. Set `PG_PASS`.
 
 ## Local run
 
@@ -98,26 +95,24 @@ The HTTP API is then at `http://localhost:8080`.
 
 ## Docker Compose stack
 
-`compose.yaml` currently starts two services:
+`compose.yaml` starts three services:
 
 | Service | Image / build | Ports | Notes |
 |---------|---------------|-------|-------|
 | `auth-db` | `postgres:16-alpine` | `5433:5432` | Named volume `auth-db_data`, health check with `pg_isready`. |
-| `auth-service` | build from `apps/auth-service/Dockerfile` | `3001:3001` | Waits for `auth-db` to be healthy. Serves gRPC. |
+| `auth-service` | build from `apps/auth-service/Dockerfile` | `3001:80` | Waits for `auth-db` to be healthy. Serves gRPC on container port 80. Health check uses `nc -z`. |
+| `api-gateway` | build from `apps/api-gateway/Dockerfile` | `8080:8080` | Waits for `auth-service` to be healthy. Calls `auth-service` gRPC at `http://auth-service`. |
 
 The Compose file sets these values for `auth-service`: `PG_HOST=auth-db`,
 `PG_PORT=5432`, `PG_USER=postgres`, `PG_PASS=postgres`, `PG_DB=auth_service`,
-`HOST=0.0.0.0`, `PORT=3001`, and development secrets for the two JWT settings.
+`HOST=0.0.0.0`, `PORT=80`, `ACCESS_JWT_SECRET`, and `SCOPED_JWT_SECRET`.
+The gateway gets `HOST=0.0.0.0`, `PORT=8080`, `AUTH_SERVICE_URL` and the same
+`ACCESS_JWT_SECRET`.
 
-The Compose stack does not build or start `api-gateway` yet. Its `auth-service`
-health check still calls the old HTTP `/health` probe, which the gRPC-only
-service no longer serves. Run the gateway locally or add a gateway service and
-a TCP health check before you use the full stack.
-
-The Dockerfile is a multi-stage build: `cargo-chef` caches the dependency
-build, a release binary is compiled for one `SERVICE`, and the runtime image is
-`debian:bookworm-slim` with a non-root `app` user. Migrations are copied to
-`/app/migrations`.
+Both Dockerfiles are multi-stage builds: `cargo-chef` caches the dependency
+build, a release binary is compiled, and the runtime image is
+`debian:bookworm-slim` with a non-root `app` user. The auth-service image
+copies migrations to `/app/migrations`.
 
 Useful commands:
 
@@ -131,7 +126,7 @@ just docker-down-v  # stop the stack and delete volumes (destructive)
 
 ## Before production
 
-- Replace `ACCESS_JWT_SECRET` and `REFRESH_JWT_SECRET` with long random values
+- Replace `ACCESS_JWT_SECRET` and `SCOPED_JWT_SECRET` with long random values
   (for example `openssl rand -hex 32`). The values in `compose.yaml` are for
   development only. Set the same `ACCESS_JWT_SECRET` on the gateway and
   `auth-service`.

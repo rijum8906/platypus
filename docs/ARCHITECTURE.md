@@ -193,7 +193,7 @@ Notes on the current state:
   check the database. Revocation takes effect in the service layer:
   `list_sessions` rejects a revoked current session, and refresh rejects a
   revoked or expired session. See the TODO in `middlewares/auth.rs`.
-- `REFRESH_JWT_SECRET` is stored in auth-service config as
+- `SCOPED_JWT_SECRET` is stored in auth-service config as
   `scoped_jwt_secret` and signs scoped tokens today.
 - The gateway health route is `GET /api/health` and currently returns a fixed
   placeholder response.

@@ -14,7 +14,7 @@ domain over gRPC. They sit on Axum, Tonic, SQLx, and PostgreSQL.
 | `crates/contracts/` | JSON request and response types plus proto conversions. |
 | `crates/common/` | Shared `RequestContext`, `AccessClaims`, error types, env config loader, logging. |
 | `docs/` | Architecture, deployment, comment rules, route guide, and decision records. |
-| `compose.yaml` | Local Postgres and the auth-service container. |
+| `compose.yaml` | Local Postgres, `auth-service`, and `api-gateway` containers. |
 | `compose.test.yaml` | Ephemeral test Postgres on port 5435. |
 | `justfile` | Task shortcuts for build, test, migrations, and Docker. |
 
@@ -48,8 +48,8 @@ The required variables are listed in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 `auth-service` runs pending migrations on startup.
 
 The API listens on `http://localhost:8080`. The Compose stack
-(`just run-docker`) currently starts Postgres on port 5433 and `auth-service`
-on port 3001; it does not include `api-gateway` yet.
+(`just run-docker`) starts Postgres on port 5433, `auth-service` gRPC on
+port 3001, and `api-gateway` HTTP on port 8080.
 
 ## API overview
 

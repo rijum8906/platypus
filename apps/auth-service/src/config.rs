@@ -50,8 +50,8 @@ pub struct Config {
     // === JWT ===
     /// HMAC secret used to sign access tokens.
     pub access_jwt_secret: String,
-    /// Reserved for signing refresh tokens. Refresh tokens are currently opaque
-    /// random strings, so no code reads this value.
+    /// HMAC secret used to sign scoped tokens (email verification, password
+    /// reset, email change, MFA challenge).
     pub scoped_jwt_secret: String,
 
     // === TTL (seconds) ===
@@ -61,7 +61,7 @@ pub struct Config {
     /// Lifetime of a refresh token, in seconds.
     #[serde(default = "default_refresh_token_ttl")]
     pub refresh_token_ttl: u64,
-    /// Lifetime of a scoped token, in seconds. No scoped-token flow exists yet.
+    /// Lifetime of a scoped token, in seconds.
     #[serde(default = "default_scoped_token_ttl")]
     pub scoped_token_ttl: u64,
     // TODO(config): uncomment once password hashing cost becomes configurable.
