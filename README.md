@@ -165,6 +165,7 @@ just ci                   # fmt-check + clippy + check + test-all
 - [Adding a new route](docs/ADDING_A_NEW_ROUTE.md): contracts, proto, gRPC, gateway, and tests.
 - [Deployment](docs/DEPLOYMENT.md): environment variables, Compose stack, and production notes.
 - [Rate limiting](docs/RATE_LIMIT.md): rules, covered routes, and limits of the in-memory limiter.
+- [Security model](docs/SECURITY_MODEL.md): how the system protects accounts, tokens, MFA, and requests, and its current limits.
 - [Commenting conventions](docs/COMMENTING.md): how to write code comments.
 - [Decision records](docs/decisions/): why the design is the way it is.
 - [Contributing](CONTRIBUTING.md): setup, checks, branch and commit rules.

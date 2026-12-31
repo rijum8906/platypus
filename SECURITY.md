@@ -1,5 +1,9 @@
 # Security Policy
 
+This file explains how to report a vulnerability. For how the system protects
+accounts, tokens, MFA, and requests, see
+[docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
+
 ## Supported versions
 
 Platypus is pre-1.0. Only the latest commit on `main` gets security fixes.
