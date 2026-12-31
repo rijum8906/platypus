@@ -164,8 +164,10 @@ just ci                   # fmt-check + clippy + check + test-all
 - [Architecture](docs/ARCHITECTURE.md): crates, request flow, data model, and token design.
 - [Adding a new route](docs/ADDING_A_NEW_ROUTE.md): contracts, proto, gRPC, gateway, and tests.
 - [Deployment](docs/DEPLOYMENT.md): environment variables, Compose stack, and production notes.
+- [Authentication flows](docs/AUTH_FLOWS.md): step-by-step flows for register, login, MFA, refresh, sessions, password reset, email, and account deletion.
 - [Rate limiting](docs/RATE_LIMIT.md): rules, covered routes, and limits of the in-memory limiter.
 - [Security model](docs/SECURITY_MODEL.md): how the system protects accounts, tokens, MFA, and requests, and its current limits.
+- [Testing](docs/TESTING.md): test layers, test database, commands, and how to add tests.
 - [Commenting conventions](docs/COMMENTING.md): how to write code comments.
 - [Decision records](docs/decisions/): why the design is the way it is.
 - [Contributing](CONTRIBUTING.md): setup, checks, branch and commit rules.
