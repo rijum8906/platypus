@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package auth_service.auth.v1;
+
+import "auth-service/auth/v1/dto.proto";
+import "auth-service/common.proto";
+import "common/v1/common.proto";
+import "google/protobuf/empty.proto";
+
+service AuthService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc Register(RegisterRequest) returns (common.v1.AuthResponse);
+  rpc Refresh(RefreshRequest) returns (RefreshResponse);
+
+  rpc ChangePassword(PasswordChangeRequest) returns (.common.v1.SuccessResponse);
+  rpc ForgotPassword(ForgotPasswordRequest) returns (.common.v1.SuccessResponse);
+  rpc ResetPassword(PasswordResetRequest) returns (.common.v1.SuccessResponse);
+
+  rpc ChangeEmail(ChangeEmailRequest) returns (.common.v1.SuccessResponse);
+  rpc ConfirmChangeEmail(ChangeEmailConfirmRequest) returns (.common.v1.SuccessResponse);
+  rpc RequestEmailVerification(google.protobuf.Empty) returns (.common.v1.SuccessResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc EmailVerify(EmailVerifyRequest) returns (.common.v1.SuccessResponse);
+
+  rpc SetupTotp(google.protobuf.Empty) returns (SetupTotpResponse);
+  rpc EnableTotp(EnableTotpRequest) returns (EnableTotpResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc VerifyMfa(VerifyMfaRequest) returns (auth_service.common.v1.AuthResponse);
+  rpc DisableMfa(DisableMfaRequest) returns (.common.v1.SuccessResponse);
+  rpc RecoveryCodes(RecoveryCodesRequest) returns (RecoveryCodesResponse);
+}

@@ -74,7 +74,7 @@ async fn refresh_issues_a_new_access_token(pool: PgPool) {
     assert_eq!(data.claims.kind, "access");
 
     // The new access token is accepted by an authenticated service call.
-    let me = auth::me(&pool, cfg, data.claims)
+    let me = auth_service::services::user::me(&pool, cfg, data.claims)
         .await
         .expect("new access token must work");
     assert_eq!(me.user.id, user_id);

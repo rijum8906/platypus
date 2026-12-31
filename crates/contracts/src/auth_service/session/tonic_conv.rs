@@ -1,7 +1,7 @@
 use crate::auth_service::session::{LogoutAllResponse, SessionResponse};
-use crate::{tonic_request_conv, tonic_response_conv};
-use proto::auth_service::auth::v1 as pb;
-use tonic::{Request, Response};
+use crate::tonic_response_conv;
+use proto::auth_service::session::v1 as pb_session;
+use tonic::Response;
 
-tonic_response_conv!(LogoutAllResponse, pb::LogoutAllResponse);
-tonic_response_conv!(SessionResponse, pb::SessionResponse);
+tonic_response_conv!(LogoutAllResponse, pb_session::LogoutAllResponse);
+tonic_response_conv!(SessionResponse, pb_session::SessionResponse);

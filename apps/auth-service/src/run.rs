@@ -3,20 +3,19 @@
 
 use std::sync::Arc;
 
+use crate::grpc::auth::AuthServiceImpl;
+use crate::grpc::session::SessionServiceImpl;
+use crate::grpc::user::UserServiceImpl;
+use crate::{config, state::AppState};
 use common::{
     config::env,
     error::app::{AppError, AppResult},
     logging,
 };
 use proto::auth_service::auth::v1::auth_service_server::AuthServiceServer;
-use proto::auth_service::auth::v1::session_service_server::SessionServiceServer;
-use proto::auth_service::auth::v1::user_service_server::UserServiceServer;
+use proto::auth_service::session::v1::session_service_server::SessionServiceServer;
+use proto::auth_service::user::v1::user_service_server::UserServiceServer;
 use sqlx::postgres::PgPoolOptions;
-
-use crate::grpc::auth::AuthServiceImpl;
-use crate::grpc::session::SessionServiceImpl;
-use crate::grpc::user::UserServiceImpl;
-use crate::{config, state::AppState};
 
 /// Service name reported on every log line emitted by this process.
 pub static APP_NAME: &str = "auth-service";

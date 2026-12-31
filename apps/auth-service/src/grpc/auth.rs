@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::grpc::{access_claims, request_context, success};
 use crate::services;
 use crate::state::AppState;
+use proto::auth_service::common::v1 as pb_common;
 
 pub struct AuthServiceImpl {
     config: Arc<Config>,
@@ -47,7 +48,7 @@ impl AuthService for AuthServiceImpl {
     async fn register(
         &self,
         request: Request<pb::RegisterRequest>,
-    ) -> Result<Response<pb::AuthResponse>, Status> {
+    ) -> Result<Response<pb_common::AuthResponse>, Status> {
         let ctx = request_context(&request)?;
         let req: RegisterRequest = request.into_inner().into();
         let resp = services::auth::register(&self.pg_pool, self.config.clone(), req, ctx).await?;
@@ -153,7 +154,7 @@ impl AuthService for AuthServiceImpl {
     async fn verify_mfa(
         &self,
         request: Request<pb::VerifyMfaRequest>,
-    ) -> Result<Response<pb::AuthResponse>, Status> {
+    ) -> Result<Response<pb_common::AuthResponse>, Status> {
         let ctx = request_context(&request)?;
         let req: VerifyMfaRequest = request.into_inner().into();
         let resp = services::auth::verify_mfa(&self.pg_pool, self.config.clone(), req, ctx).await?;

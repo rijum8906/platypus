@@ -1,6 +1,6 @@
-//! Direct calls to [`auth_service::services::profile::profile`].
+//! Direct calls to [`auth_service::services::user::profile`].
 
-use auth_service::services::profile;
+use auth_service::services::user;
 use common::error::api::ApiError;
 use uuid::Uuid;
 
@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use crate::common::seed_user;
 
 // ============================================================
-// services::user::user — GET /api/v1/auth/user/{profile_id}
+// services::user::profile — GET /api/v1/users/profile/{profile_id}
 // ============================================================
 
 #[sqlx::test]
@@ -33,7 +33,7 @@ async fn profile_returns_the_public_fields(pool: PgPool) {
         .await
         .unwrap();
 
-    let resp = profile::profile(&pool, profile_id)
+    let resp = user::profile(&pool, profile_id)
         .await
         .expect("user lookup should succeed");
 
@@ -54,7 +54,7 @@ async fn profile_returns_none_for_unset_optional_fields(pool: PgPool) {
         .await
         .unwrap();
 
-    let resp = profile::profile(&pool, profile_id)
+    let resp = user::profile(&pool, profile_id)
         .await
         .expect("user lookup should succeed");
 
@@ -65,7 +65,7 @@ async fn profile_returns_none_for_unset_optional_fields(pool: PgPool) {
 
 #[sqlx::test]
 async fn profile_reports_an_unknown_id_as_not_found(pool: PgPool) {
-    let err = profile::profile(&pool, Uuid::new_v4())
+    let err = user::profile(&pool, Uuid::new_v4())
         .await
         .expect_err("unknown user should fail");
 

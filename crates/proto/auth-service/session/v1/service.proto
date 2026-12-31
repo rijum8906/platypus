@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package auth_service.session.v1;
+
+import "auth-service/session/v1/dto.proto";
+import "common/v1/common.proto";
+import "google/protobuf/empty.proto";
+
+service SessionService {
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc Logout(google.protobuf.Empty) returns (common.v1.SuccessResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  rpc LogoutAll(google.protobuf.Empty) returns (LogoutAllResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  rpc ListSessions(google.protobuf.Empty) returns (ListSessionsResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc RevokeSession(RevokeSessionRequest) returns (common.v1.SuccessResponse);
+}

@@ -7,25 +7,26 @@
 //! Password change, password reset, and email verification also live here.
 //!
 //! Functions are grouped by route group:
-//! - [`account`]: `/register`, `/login`, `/refresh`, `/me`, `DELETE /me`.
+//! - [`account`]: `/register`, `/login`, `/refresh`.
 //! - [`password`]: `/password/forgot`, `/password/reset`, `/password/change`.
 //! - [`email`]: `/email/verify`, `/email/verify/request`, `/email/change`,
 //!   `/email/change/confirm`.
 //! - [`mfa`]: `/mfa/totp/setup`, `/mfa/totp/enable`, `/mfa/verify`,
 //!   `/mfa/disable`, `/mfa/recovery-codes`.
 //!
-//! Shared helpers (user lookup, token issuing, and response building) live in
-//! this module.
+//! Shared helpers (user lookup and token issuing) live in this module.
 //!
-//! Does NOT belong here: managing sessions after they exist (logout, listing,
-//! revoking another device). Those live in [`crate::services::session`].
+//! Does NOT belong here: the current user, account deletion, and public
+//! profiles (see [`crate::services::user`]), or managing sessions after they
+//! exist (logout, listing, revoking another device; see
+//! [`crate::services::session`]).
 
 mod account;
 mod email;
 mod mfa;
 mod password;
 
-pub use account::{delete_me, login, me, refresh, register};
+pub use account::{login, refresh, register};
 pub use email::{change_email, confirm_change_email, request_email_verification, verify_email};
 pub use mfa::{disable_mfa, enable_totp, recovery_codes, setup_totp, verify_mfa};
 pub use password::{change_password, forgot_password, reset_password};
@@ -39,7 +40,7 @@ use chrono::Utc;
 use common::error::api::{ApiError, ApiResult};
 use common::request::RequestContext;
 use contracts::auth_service::auth::{
-    AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse,
+    AuthResponse, TokenKind, TokenResponse, UserResponse,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -142,29 +143,5 @@ pub(super) fn auth_response(
             kind: TokenKind::Refresh,
             expires_in: config.refresh_token_ttl,
         },
-    }
-}
-
-/// Maps a stored user row to the user part of `GET /me`.
-pub(super) fn my_profile_response(profile: Profile) -> MyProfileResponse {
-    MyProfileResponse {
-        id: profile.id,
-        name: profile.name,
-        about: profile.about,
-        display_name: profile.display_name,
-        avatar_url: profile.avatar_url,
-        updated_at: profile.updated_at,
-    }
-}
-
-/// Maps a stored user row to the account part of `GET /me`.
-pub(super) fn my_user_response(user: User) -> MyUserResponse {
-    MyUserResponse {
-        id: user.id,
-        email: user.email,
-        username: user.username,
-        email_verified_at: user.email_verified_at,
-        updated_at: user.updated_at,
-        created_at: user.created_at,
     }
 }

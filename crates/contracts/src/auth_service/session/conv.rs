@@ -1,9 +1,9 @@
 use crate::auth_service::auth::{from_pb_timestamp, parse_timestamp};
 use crate::auth_service::session::wire::{LogoutAllResponse, SessionResponse};
-use proto::auth_service::auth::v1 as pb;
+use proto::auth_service::session::v1 as pb_session;
 
-impl From<pb::SessionResponse> for SessionResponse {
-    fn from(v: pb::SessionResponse) -> Self {
+impl From<pb_session::SessionResponse> for SessionResponse {
+    fn from(v: pb_session::SessionResponse) -> Self {
         Self {
             id: v.id,
             user_agent: v.user_agent,
@@ -15,7 +15,7 @@ impl From<pb::SessionResponse> for SessionResponse {
         }
     }
 }
-impl From<SessionResponse> for pb::SessionResponse {
+impl From<SessionResponse> for pb_session::SessionResponse {
     fn from(v: SessionResponse) -> Self {
         Self {
             id: v.id,
@@ -29,15 +29,15 @@ impl From<SessionResponse> for pb::SessionResponse {
     }
 }
 
-impl From<pb::LogoutAllResponse> for LogoutAllResponse {
-    fn from(value: pb::LogoutAllResponse) -> Self {
+impl From<pb_session::LogoutAllResponse> for LogoutAllResponse {
+    fn from(value: pb_session::LogoutAllResponse) -> Self {
         Self {
             device_count: value.device_count as usize,
         }
     }
 }
 
-impl From<LogoutAllResponse> for pb::LogoutAllResponse {
+impl From<LogoutAllResponse> for pb_session::LogoutAllResponse {
     fn from(value: LogoutAllResponse) -> Self {
         Self {
             device_count: value.device_count as u32,

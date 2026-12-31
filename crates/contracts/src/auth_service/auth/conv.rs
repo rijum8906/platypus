@@ -1,7 +1,9 @@
 use super::wire::*;
 use crate::symmetric_conv;
 use chrono::{DateTime, Utc};
-use proto::auth_service::auth::v1 as pb;
+use proto::auth_service::auth::v1 as pb_auth;
+use proto::auth_service::common::v1 as pb_common;
+use proto::auth_service::user::v1 as pb_user;
 use uuid::Uuid;
 
 // ----- timestamp helpers -----
@@ -32,8 +34,8 @@ pub fn parse_timestamp(value: &str) -> prost_types::Timestamp {
 
 // ----- hand-written conversions (Option fields, enums, nested messages) -----
 
-impl From<pb::LoginRequest> for LoginRequest {
-    fn from(v: pb::LoginRequest) -> Self {
+impl From<pb_auth::LoginRequest> for LoginRequest {
+    fn from(v: pb_auth::LoginRequest) -> Self {
         Self {
             email: v.email,
             username: v.username,
@@ -41,7 +43,7 @@ impl From<pb::LoginRequest> for LoginRequest {
         }
     }
 }
-impl From<LoginRequest> for pb::LoginRequest {
+impl From<LoginRequest> for pb_auth::LoginRequest {
     fn from(v: LoginRequest) -> Self {
         Self {
             email: v.email,
@@ -51,8 +53,8 @@ impl From<LoginRequest> for pb::LoginRequest {
     }
 }
 
-impl From<pb::RegisterRequest> for RegisterRequest {
-    fn from(v: pb::RegisterRequest) -> Self {
+impl From<pb_auth::RegisterRequest> for RegisterRequest {
+    fn from(v: pb_auth::RegisterRequest) -> Self {
         Self {
             name: v.name,
             email: v.email,
@@ -61,7 +63,7 @@ impl From<pb::RegisterRequest> for RegisterRequest {
         }
     }
 }
-impl From<RegisterRequest> for pb::RegisterRequest {
+impl From<RegisterRequest> for pb_auth::RegisterRequest {
     fn from(v: RegisterRequest) -> Self {
         Self {
             name: v.name,
@@ -72,8 +74,8 @@ impl From<RegisterRequest> for pb::RegisterRequest {
     }
 }
 
-impl From<pb::UserResponse> for UserResponse {
-    fn from(v: pb::UserResponse) -> Self {
+impl From<pb_common::UserResponse> for UserResponse {
+    fn from(v: pb_common::UserResponse) -> Self {
         Self {
             display_name: v.display_name,
             username: v.username,
@@ -81,7 +83,7 @@ impl From<pb::UserResponse> for UserResponse {
         }
     }
 }
-impl From<UserResponse> for pb::UserResponse {
+impl From<UserResponse> for pb_common::UserResponse {
     fn from(v: UserResponse) -> Self {
         Self {
             display_name: v.display_name,
@@ -91,12 +93,12 @@ impl From<UserResponse> for pb::UserResponse {
     }
 }
 
-impl From<pb::TokenResponse> for TokenResponse {
-    fn from(v: pb::TokenResponse) -> Self {
-        let kind = match pb::TokenKind::try_from(v.kind).unwrap_or_default() {
-            pb::TokenKind::Unspecified => panic!("Unspecified token kind is not allowed"),
-            pb::TokenKind::Bearer => TokenKind::Bearer,
-            pb::TokenKind::Refresh => TokenKind::Refresh,
+impl From<pb_common::TokenResponse> for TokenResponse {
+    fn from(v: pb_common::TokenResponse) -> Self {
+        let kind = match pb_common::TokenKind::try_from(v.kind).unwrap_or_default() {
+            pb_common::TokenKind::Unspecified => panic!("Unspecified token kind is not allowed"),
+            pb_common::TokenKind::Bearer => TokenKind::Bearer,
+            pb_common::TokenKind::Refresh => TokenKind::Refresh,
         };
         Self {
             value: v.value,
@@ -105,11 +107,11 @@ impl From<pb::TokenResponse> for TokenResponse {
         }
     }
 }
-impl From<TokenResponse> for pb::TokenResponse {
+impl From<TokenResponse> for pb_common::TokenResponse {
     fn from(v: TokenResponse) -> Self {
         let kind: i32 = match v.kind {
-            TokenKind::Bearer => pb::TokenKind::Bearer.into(),
-            TokenKind::Refresh => pb::TokenKind::Refresh.into(),
+            TokenKind::Bearer => pb_common::TokenKind::Bearer.into(),
+            TokenKind::Refresh => pb_common::TokenKind::Refresh.into(),
         };
         Self {
             value: v.value,
@@ -119,8 +121,8 @@ impl From<TokenResponse> for pb::TokenResponse {
     }
 }
 
-impl From<pb::AuthResponse> for AuthResponse {
-    fn from(v: pb::AuthResponse) -> Self {
+impl From<pb_common::AuthResponse> for AuthResponse {
+    fn from(v: pb_common::AuthResponse) -> Self {
         Self {
             user: v.user.unwrap().into(),
             access_token: v.access_token.unwrap().into(),
@@ -128,7 +130,7 @@ impl From<pb::AuthResponse> for AuthResponse {
         }
     }
 }
-impl From<AuthResponse> for pb::AuthResponse {
+impl From<AuthResponse> for pb_common::AuthResponse {
     fn from(v: AuthResponse) -> Self {
         Self {
             user: Some(v.user.into()),
@@ -138,15 +140,15 @@ impl From<AuthResponse> for pb::AuthResponse {
     }
 }
 
-impl From<pb::MfaChallengeResponse> for MfaChallengeResponse {
-    fn from(v: pb::MfaChallengeResponse) -> Self {
+impl From<pb_auth::MfaChallengeResponse> for MfaChallengeResponse {
+    fn from(v: pb_auth::MfaChallengeResponse) -> Self {
         Self {
             mfa_required: v.mfa_required,
             mfa_token: v.mfa_token,
         }
     }
 }
-impl From<MfaChallengeResponse> for pb::MfaChallengeResponse {
+impl From<MfaChallengeResponse> for pb_auth::MfaChallengeResponse {
     fn from(v: MfaChallengeResponse) -> Self {
         Self {
             mfa_required: v.mfa_required,
@@ -155,27 +157,29 @@ impl From<MfaChallengeResponse> for pb::MfaChallengeResponse {
     }
 }
 
-impl From<pb::LoginResponse> for LoginResponse {
-    fn from(v: pb::LoginResponse) -> Self {
+impl From<pb_auth::LoginResponse> for LoginResponse {
+    fn from(v: pb_auth::LoginResponse) -> Self {
         match v.result.unwrap() {
-            pb::login_response::Result::Auth(a) => Self::Auth(a.into()),
-            pb::login_response::Result::MfaRequired(m) => Self::MfaRequired(m.into()),
+            pb_auth::login_response::Result::Auth(a) => Self::Auth(a.into()),
+            pb_auth::login_response::Result::MfaRequired(m) => Self::MfaRequired(m.into()),
         }
     }
 }
-impl From<LoginResponse> for pb::LoginResponse {
+impl From<LoginResponse> for pb_auth::LoginResponse {
     fn from(v: LoginResponse) -> Self {
         Self {
             result: Some(match v {
-                LoginResponse::Auth(a) => pb::login_response::Result::Auth(a.into()),
-                LoginResponse::MfaRequired(m) => pb::login_response::Result::MfaRequired(m.into()),
+                LoginResponse::Auth(a) => pb_auth::login_response::Result::Auth(a.into()),
+                LoginResponse::MfaRequired(m) => {
+                    pb_auth::login_response::Result::MfaRequired(m.into())
+                }
             }),
         }
     }
 }
 
-impl From<pb::MyUserResponse> for MyUserResponse {
-    fn from(v: pb::MyUserResponse) -> Self {
+impl From<pb_user::MyUserResponse> for MyUserResponse {
+    fn from(v: pb_user::MyUserResponse) -> Self {
         Self {
             id: Uuid::parse_str(&v.id).unwrap_or_else(|_| Uuid::nil()),
             username: v.username,
@@ -186,7 +190,7 @@ impl From<pb::MyUserResponse> for MyUserResponse {
         }
     }
 }
-impl From<MyUserResponse> for pb::MyUserResponse {
+impl From<MyUserResponse> for pb_user::MyUserResponse {
     fn from(v: MyUserResponse) -> Self {
         Self {
             id: v.id.to_string(),
@@ -199,8 +203,8 @@ impl From<MyUserResponse> for pb::MyUserResponse {
     }
 }
 
-impl From<pb::MyProfileResponse> for MyProfileResponse {
-    fn from(v: pb::MyProfileResponse) -> Self {
+impl From<pb_user::MyProfileResponse> for MyProfileResponse {
+    fn from(v: pb_user::MyProfileResponse) -> Self {
         Self {
             id: Uuid::parse_str(&v.id).unwrap_or_else(|_| Uuid::nil()),
             name: v.name,
@@ -211,7 +215,7 @@ impl From<pb::MyProfileResponse> for MyProfileResponse {
         }
     }
 }
-impl From<MyProfileResponse> for pb::MyProfileResponse {
+impl From<MyProfileResponse> for pb_user::MyProfileResponse {
     fn from(v: MyProfileResponse) -> Self {
         Self {
             id: v.id.to_string(),
@@ -224,15 +228,15 @@ impl From<MyProfileResponse> for pb::MyProfileResponse {
     }
 }
 
-impl From<pb::MeResponse> for MeResponse {
-    fn from(v: pb::MeResponse) -> Self {
+impl From<pb_user::MeResponse> for MeResponse {
+    fn from(v: pb_user::MeResponse) -> Self {
         Self {
             user: v.user.expect("MeResponse.user is missing").into(),
             profile: v.profile.expect("MeResponse.profile is missing").into(),
         }
     }
 }
-impl From<MeResponse> for pb::MeResponse {
+impl From<MeResponse> for pb_user::MeResponse {
     fn from(v: MeResponse) -> Self {
         Self {
             user: Some(v.user.into()),
@@ -243,25 +247,31 @@ impl From<MeResponse> for pb::MeResponse {
 
 // ----- symmetric field-for-field conversions -----
 
-symmetric_conv!(VerifyMfaRequest, pb::VerifyMfaRequest, { mfa_token, code });
-symmetric_conv!(RefreshRequest, pb::RefreshRequest, { refresh_token });
-symmetric_conv!(RefreshResponse, pb::RefreshResponse, { new_access_token });
-symmetric_conv!(ForgotPasswordRequest, pb::ForgotPasswordRequest, { email, username });
-symmetric_conv!(PasswordChangeRequest, pb::PasswordChangeRequest, { old_password, new_password });
-symmetric_conv!(PasswordResetRequest, pb::PasswordResetRequest, { token, new_password });
-symmetric_conv!(EmailVerifyRequest, pb::EmailVerifyRequest, { token });
-symmetric_conv!(ChangeEmailRequest, pb::ChangeEmailRequest, { password, new_email });
-symmetric_conv!(ChangeEmailConfirmRequest, pb::ChangeEmailConfirmRequest, {
-    token
+symmetric_conv!(VerifyMfaRequest, pb_auth::VerifyMfaRequest, { mfa_token, code });
+symmetric_conv!(RefreshRequest, pb_auth::RefreshRequest, { refresh_token });
+symmetric_conv!(RefreshResponse, pb_auth::RefreshResponse, {
+    new_access_token
 });
-symmetric_conv!(DeleteAccountRequest, pb::DeleteAccountRequest, { password });
-symmetric_conv!(SetupTotpResponse, pb::SetupTotpResponse, { secret, otpauth_uri });
-symmetric_conv!(EnableTotpRequest, pb::EnableTotpRequest, { code });
-symmetric_conv!(EnableTotpResponse, pb::EnableTotpResponse, {
+symmetric_conv!(ForgotPasswordRequest, pb_auth::ForgotPasswordRequest, { email, username });
+symmetric_conv!(PasswordChangeRequest, pb_auth::PasswordChangeRequest, { old_password, new_password });
+symmetric_conv!(PasswordResetRequest, pb_auth::PasswordResetRequest, { token, new_password });
+symmetric_conv!(EmailVerifyRequest, pb_auth::EmailVerifyRequest, { token });
+symmetric_conv!(ChangeEmailRequest, pb_auth::ChangeEmailRequest, { password, new_email });
+symmetric_conv!(
+    ChangeEmailConfirmRequest,
+    pb_auth::ChangeEmailConfirmRequest,
+    { token }
+);
+symmetric_conv!(DeleteAccountRequest, pb_user::DeleteAccountRequest, {
+    password
+});
+symmetric_conv!(SetupTotpResponse, pb_auth::SetupTotpResponse, { secret, otpauth_uri });
+symmetric_conv!(EnableTotpRequest, pb_auth::EnableTotpRequest, { code });
+symmetric_conv!(EnableTotpResponse, pb_auth::EnableTotpResponse, {
     recovery_codes
 });
-symmetric_conv!(RecoveryCodesRequest, pb::RecoveryCodesRequest, { password, code });
-symmetric_conv!(RecoveryCodesResponse, pb::RecoveryCodesResponse, {
+symmetric_conv!(RecoveryCodesRequest, pb_auth::RecoveryCodesRequest, { password, code });
+symmetric_conv!(RecoveryCodesResponse, pb_auth::RecoveryCodesResponse, {
     recovery_codes
 });
-symmetric_conv!(DisableMfaRequest, pb::DisableMfaRequest, { password, code });
+symmetric_conv!(DisableMfaRequest, pb_auth::DisableMfaRequest, { password, code });

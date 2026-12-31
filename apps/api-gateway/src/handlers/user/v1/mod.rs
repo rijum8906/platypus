@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use common::error::api::ApiResult;
 use contracts::auth_service::auth::{DeleteAccountRequest, MeResponse};
 use contracts::auth_service::user::ProfileResponse;
-use proto::auth_service::auth::v1 as pb;
+use proto::auth_service::user::v1 as pb_user;
 
 pub async fn me(
     State(mut app_state): State<AppState>,
@@ -25,7 +25,7 @@ pub async fn delete_me(
     headers: HeaderMap,
     Json(delete_request): Json<DeleteAccountRequest>,
 ) -> ApiResult<StatusCode> {
-    let mut req: tonic::Request<pb::DeleteAccountRequest> = delete_request.into();
+    let mut req: tonic::Request<pb_user::DeleteAccountRequest> = delete_request.into();
     request_context.insert_into_metadata(req.metadata_mut());
     let req = add_auth_header(req, &headers);
     app_state.user_service.delete_me(req).await?;
@@ -36,7 +36,7 @@ pub async fn profile(
     State(mut app_state): State<AppState>,
     Path(profile_id): Path<String>,
 ) -> ApiResult<Json<ProfileResponse>> {
-    let req = tonic::Request::new(pb::ProfileRequest { profile_id });
+    let req = tonic::Request::new(pb_user::ProfileRequest { profile_id });
     let resp = app_state.user_service.profile(req).await?;
     Ok(Json(resp.into()))
 }

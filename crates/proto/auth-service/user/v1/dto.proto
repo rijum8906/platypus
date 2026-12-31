@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package auth_service.user.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Current user / profile
+// ---------------------------------------------------------------------------
+
+message MyUserResponse {
+  string id = 1; // UUID string
+  string username = 2;
+  string email = 3;
+  optional google.protobuf.Timestamp email_verified_at = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message MyProfileResponse {
+  string id = 1; // UUID string
+  string name = 2;
+  string display_name = 3;
+  optional string avatar_url = 4;
+  optional string about = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message MeResponse {
+  MyUserResponse user = 1;
+  MyProfileResponse profile = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Account deletion
+// ---------------------------------------------------------------------------
+
+message DeleteAccountRequest {
+  string password = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Public profile
+// ---------------------------------------------------------------------------
+
+message ProfileRequest {
+  string profile_id = 1;
+}
+
+message ProfileResponse {
+  string name = 1;
+  optional string about = 2;
+  optional string avatar_url = 3;
+}

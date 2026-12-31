@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package auth_service.common.v1;
+
+// Types used by more than one service.
+
+enum TokenKind {
+  TOKEN_KIND_UNSPECIFIED = 0;
+  TOKEN_KIND_BEARER = 1;
+  TOKEN_KIND_REFRESH = 2;
+}
+
+message TokenResponse {
+  string value = 1;
+  uint64 expires_in = 2;
+  TokenKind kind = 3;
+}
+
+message UserResponse {
+  string display_name = 1;
+  string username = 2;
+  string email = 3;
+}
+
+// Returned by login, register, and mfa verify.
+message AuthResponse {
+  UserResponse user = 1;
+  TokenResponse access_token = 2;
+  TokenResponse refresh_token = 3;
+}

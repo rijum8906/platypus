@@ -2,17 +2,16 @@
 
 use std::sync::Arc;
 
-use contracts::auth_service::auth::DeleteAccountRequest;
-use proto::auth_service::auth::v1 as pb;
-use proto::auth_service::auth::v1::user_service_server::UserService;
-use proto::common::v1::SuccessResponse;
-use sqlx::PgPool;
-use tonic::{Request, Response, Status};
-
 use crate::config::Config;
 use crate::grpc::{access_claims, parse_uuid, success};
 use crate::services;
 use crate::state::AppState;
+use contracts::auth_service::auth::DeleteAccountRequest;
+use proto::auth_service::user::v1 as pb_user;
+use proto::auth_service::user::v1::user_service_server::UserService;
+use proto::common::v1::SuccessResponse;
+use sqlx::PgPool;
+use tonic::{Request, Response, Status};
 
 pub struct UserServiceImpl {
     config: Arc<Config>,
@@ -30,28 +29,28 @@ impl UserServiceImpl {
 
 #[tonic::async_trait]
 impl UserService for UserServiceImpl {
-    async fn me(&self, request: Request<()>) -> Result<Response<pb::MeResponse>, Status> {
+    async fn me(&self, request: Request<()>) -> Result<Response<pb_user::MeResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
-        let resp = services::auth::me(&self.pg_pool, self.config.clone(), claims).await?;
+        let resp = services::user::me(&self.pg_pool, self.config.clone(), claims).await?;
         Ok(resp.into())
     }
 
     async fn delete_me(
         &self,
-        request: Request<pb::DeleteAccountRequest>,
+        request: Request<pb_user::DeleteAccountRequest>,
     ) -> Result<Response<SuccessResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let req: DeleteAccountRequest = request.into_inner().into();
-        services::auth::delete_me(&self.pg_pool, claims, req).await?;
+        services::user::delete_me(&self.pg_pool, claims, req).await?;
         Ok(success())
     }
 
     async fn profile(
         &self,
-        request: Request<pb::ProfileRequest>,
-    ) -> Result<Response<pb::ProfileResponse>, Status> {
+        request: Request<pb_user::ProfileRequest>,
+    ) -> Result<Response<pb_user::ProfileResponse>, Status> {
         let profile_id = parse_uuid("profile_id", &request.into_inner().profile_id)?;
-        let resp = services::profile::profile(&self.pg_pool, profile_id).await?;
+        let resp = services::user::profile(&self.pg_pool, profile_id).await?;
         Ok(resp.into())
     }
 }

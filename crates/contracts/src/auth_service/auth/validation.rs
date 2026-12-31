@@ -1,7 +1,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
-use validator::{Validate, ValidationError};
+use validator::ValidationError;
 
 pub static USERNAME_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z0-9._]{3,30}$").unwrap());
@@ -31,12 +31,6 @@ impl FieldError {
     }
     pub fn too_short(field: impl Into<String>, min: usize) -> Self {
         Self::new(field, format!("must be at least {min} characters"))
-    }
-}
-
-impl std::fmt::Display for FieldError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.field, self.message)
     }
 }
 

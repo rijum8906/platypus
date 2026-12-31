@@ -26,7 +26,7 @@ or a `SELECT` in the gateway, you are in the wrong layer.
 
 The examples below add a hypothetical display-name endpoint
 (`POST /api/v1/users/display-name`) to `UserService`. Use the existing code as
-a reference: `services::profile::profile` for service patterns,
+a reference: `services::user::profile` for service patterns,
 `grpc::user::UserServiceImpl` for gRPC methods, and
 `handlers::user::v1::me` plus `routes::api::v1::user::user_routes` for
 gateway wiring.
@@ -299,7 +299,7 @@ async fn set_display_name(
 ) -> Result<Response<pb::SetDisplayNameResponse>, Status> {
     let claims = access_claims(&request, &self.config)?;
     let req: SetDisplayNameRequest = request.into_inner().into();
-    let resp = services::profile::set_display_name(&self.pg_pool, claims, req).await?;
+    let resp = services::user::set_display_name(&self.pg_pool, claims, req).await?;
     Ok(resp.into())
 }
 ```

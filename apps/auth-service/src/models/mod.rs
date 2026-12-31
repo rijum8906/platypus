@@ -4,8 +4,9 @@
 //! repositories. They are not API contracts — anything sent over HTTP lives in
 //! the `contracts` crate instead.
 
+mod conv;
+
 use chrono::{DateTime, Utc};
-use contracts::auth_service::session::SessionResponse;
 use core::fmt;
 use serde::{Deserialize, Serialize};
 use sqlx::Type;
@@ -97,20 +98,6 @@ pub struct Session {
     /// Updated by the statement that changes the row; there is no trigger, so
     /// every `UPDATE` must set it explicitly.
     pub updated_at: DateTime<Utc>,
-}
-
-impl From<&Session> for SessionResponse {
-    fn from(value: &Session) -> Self {
-        Self {
-            id: value.id.into(),
-            created_at: value.created_at.to_rfc2822().into(),
-            expires_at: value.expires_at.to_rfc2822().into(),
-            peer_ip: value.peer_ip.ip().to_string(),
-            device_id: value.device_id.clone(),
-            user_agent: value.user_agent.clone(),
-            current: false,
-        }
-    }
 }
 
 /// A row from the `tokens` table.

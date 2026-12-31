@@ -57,3 +57,14 @@ pub(crate) fn parse_uuid(field: &str, value: &str) -> Result<Uuid, Status> {
     Uuid::parse_str(value)
         .map_err(|_| ApiError::Validation(vec![FieldError::new(field, "not a valid UUID")]).into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_uuid_returns_error() {
+        let uuid = parse_uuid("profile_id", "profile-id");
+        assert!(uuid.is_err());
+    }
+}

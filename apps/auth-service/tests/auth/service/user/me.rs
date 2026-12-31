@@ -1,6 +1,6 @@
-//! Direct calls to [`auth_service::services::auth::me`].
+//! Direct calls to [`auth_service::services::user::me`].
 
-use auth_service::services::auth;
+use auth_service::services::{auth, user};
 use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::LoginRequest;
@@ -44,7 +44,7 @@ async fn seed_session(pool: &PgPool, user_id: Uuid, email: &str) -> Uuid {
 }
 
 // ============================================================
-// services::auth::me — GET /api/v1/auth/me
+// services::user::me — GET /api/v1/users/me
 // ============================================================
 
 #[sqlx::test]
@@ -52,7 +52,7 @@ async fn me_returns_the_user_and_profile(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
     let session_id = seed_session(&pool, user_id, "alice@example.com").await;
 
-    let resp = auth::me(&pool, test_config(), claims(user_id, session_id))
+    let resp = user::me(&pool, test_config(), claims(user_id, session_id))
         .await
         .expect("me should succeed");
 
@@ -83,7 +83,7 @@ async fn me_reports_a_user_without_a_profile_as_internal(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = auth::me(&pool, test_config(), claims(user_id, Uuid::new_v4()))
+    let err = user::me(&pool, test_config(), claims(user_id, Uuid::new_v4()))
         .await
         .expect_err("a missing user is a data inconsistency");
 
@@ -92,7 +92,7 @@ async fn me_reports_a_user_without_a_profile_as_internal(pool: PgPool) {
 
 #[sqlx::test]
 async fn me_rejects_an_unknown_user(pool: PgPool) {
-    let err = auth::me(&pool, test_config(), claims(Uuid::new_v4(), Uuid::new_v4()))
+    let err = user::me(&pool, test_config(), claims(Uuid::new_v4(), Uuid::new_v4()))
         .await
         .expect_err("unknown user should fail");
 
@@ -101,7 +101,7 @@ async fn me_rejects_an_unknown_user(pool: PgPool) {
 
 #[sqlx::test]
 async fn me_rejects_a_malformed_subject(pool: PgPool) {
-    let err = auth::me(
+    let err = user::me(
         &pool,
         test_config(),
         AccessClaims {

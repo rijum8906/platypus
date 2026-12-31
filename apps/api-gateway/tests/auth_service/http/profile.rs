@@ -1,4 +1,4 @@
-//! `GET /api/v1/users/user/{profile_id}` through the real router.
+//! `GET /api/v1/users/profile/{profile_id}` through the real router.
 
 use axum::{
     Router,
@@ -12,12 +12,12 @@ use sqlx::PgPool;
 
 use crate::common::{app, seed_user};
 
-/// Sends `GET /api/v1/users/user/{profile_id}` with no auth header.
+/// Sends `GET /api/v1/users/profile/{profile_id}` with no auth header.
 async fn get_profile(app: Router, profile_id: &str) -> axum::http::Response<Body> {
     app.oneshot(
         Request::builder()
             .method("GET")
-            .uri(format!("/api/v1/users/user/{profile_id}"))
+            .uri(format!("/api/v1/users/profile/{profile_id}"))
             .body(Body::empty())
             .unwrap(),
     )

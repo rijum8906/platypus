@@ -1,8 +1,8 @@
-//! Direct calls to [`auth_service::services::auth::delete_me`].
+//! Direct calls to [`auth_service::services::user::delete_me`].
 
 use auth_service::models::TokenScope;
 use auth_service::repositories;
-use auth_service::services::auth;
+use auth_service::services::{auth, user};
 use auth_service::utils::token::hash_token;
 use chrono::{Duration, Utc};
 use common::auth::AccessClaims;
@@ -82,7 +82,7 @@ async fn token_count(pool: &PgPool, user_id: Uuid) -> i64 {
 }
 
 // ============================================================
-// services::auth::delete_me — DELETE /api/v1/auth/me
+// services::user::delete_me — DELETE /api/v1/users/me
 // ============================================================
 
 #[sqlx::test]
@@ -92,7 +92,7 @@ async fn delete_me_soft_deletes_revokes_sessions_and_deletes_tokens(pool: PgPool
     login(&pool, "alice@example.com", "Hunter2!").await.unwrap();
     seed_pending_token(&pool, user_id).await;
 
-    auth::delete_me(
+    user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {
@@ -127,7 +127,7 @@ async fn delete_me_rejects_a_wrong_password(pool: PgPool) {
     login(&pool, "bob@example.com", "Hunter2!").await.unwrap();
     seed_pending_token(&pool, user_id).await;
 
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {
@@ -147,7 +147,7 @@ async fn delete_me_rejects_a_wrong_password(pool: PgPool) {
 
 #[sqlx::test]
 async fn delete_me_rejects_a_malformed_subject(pool: PgPool) {
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         AccessClaims {
             sub: "not-a-user-id".into(),
@@ -168,7 +168,7 @@ async fn delete_me_rejects_a_malformed_subject(pool: PgPool) {
 
 #[sqlx::test]
 async fn delete_me_rejects_an_unknown_user(pool: PgPool) {
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(Uuid::new_v4()),
         DeleteAccountRequest {
@@ -185,7 +185,7 @@ async fn delete_me_rejects_an_unknown_user(pool: PgPool) {
 async fn delete_me_rejects_an_empty_password(pool: PgPool) {
     let user_id = seed_user(&pool, "carol@example.com", "Hunter2!").await;
 
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {
@@ -213,7 +213,7 @@ async fn delete_me_rejects_an_already_deleted_user(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {
@@ -251,7 +251,7 @@ async fn delete_me_rolls_back_when_token_delete_fails(pool: PgPool) {
     .await
     .expect("failure-injection trigger should be created");
 
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {
@@ -294,7 +294,7 @@ async fn delete_me_returns_internal_when_soft_delete_affects_no_rows(pool: PgPoo
     .await
     .expect("skipping trigger should be created");
 
-    let err = auth::delete_me(
+    let err = user::delete_me(
         &pool,
         claims(user_id),
         DeleteAccountRequest {

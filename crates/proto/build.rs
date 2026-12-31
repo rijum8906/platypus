@@ -16,9 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .compile_protos(
             &[
                 // Auth Service
-                "auth-service/auth/v1/auth_service.proto",
-                "auth-service/auth/v1/session_service.proto",
-                "auth-service/auth/v1/user_service.proto",
+                "auth-service/auth/v1/service.proto",
+                "auth-service/user/v1/service.proto",
+                "auth-service/session/v1/service.proto",
                 "common/v1/common.proto",
             ],
             &["proto"],

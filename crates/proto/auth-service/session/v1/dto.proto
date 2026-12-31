@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package auth_service.session.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Session listing
+// ---------------------------------------------------------------------------
+
+message SessionResponse {
+  string id = 1; // UUID string
+  optional string user_agent = 2;
+  optional string device_id = 3;
+  string peer_ip = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  bool current = 7;
+}
+
+message ListSessionsResponse {
+  repeated SessionResponse sessions = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Logout / revoke
+// ---------------------------------------------------------------------------
+
+message LogoutAllResponse {
+  uint32 device_count = 1;
+}
+
+message RevokeSessionRequest {
+  string session_id = 1;
+}

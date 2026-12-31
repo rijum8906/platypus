@@ -14,10 +14,10 @@ use auth_service::state::AppState as AuthState;
 use axum::Router;
 use proto::auth_service::auth::v1::auth_service_client::AuthServiceClient;
 use proto::auth_service::auth::v1::auth_service_server::AuthServiceServer;
-use proto::auth_service::auth::v1::session_service_client::SessionServiceClient;
-use proto::auth_service::auth::v1::session_service_server::SessionServiceServer;
-use proto::auth_service::auth::v1::user_service_client::UserServiceClient;
-use proto::auth_service::auth::v1::user_service_server::UserServiceServer;
+use proto::auth_service::session::v1::session_service_client::SessionServiceClient;
+use proto::auth_service::session::v1::session_service_server::SessionServiceServer;
+use proto::auth_service::user::v1::user_service_client::UserServiceClient;
+use proto::auth_service::user::v1::user_service_server::UserServiceServer;
 use sqlx::PgPool;
 use tokio_stream::wrappers::TcpListenerStream;
 

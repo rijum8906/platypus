@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package auth_service.user.v1;
+
+import "auth-service/user/v1/dto.proto";
+import "common/v1/common.proto";
+import "google/protobuf/empty.proto";
+
+service UserService {
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  rpc Me(google.protobuf.Empty) returns (auth_service.user.v1.MeResponse);
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc DeleteMe(DeleteAccountRequest) returns (common.v1.SuccessResponse);
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc Profile(ProfileRequest) returns (ProfileResponse);
+}

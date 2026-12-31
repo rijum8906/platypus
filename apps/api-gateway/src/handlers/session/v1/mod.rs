@@ -7,7 +7,8 @@ use axum::http::{HeaderMap, StatusCode};
 use common::error::api::ApiResult;
 use contracts::auth_service::session::LogoutAllResponse;
 use contracts::auth_service::session::SessionResponse;
-use proto::auth_service::auth::v1 as pb;
+
+use proto::auth_service::session::v1 as pb_session;
 
 pub async fn logout(
     State(mut app_state): State<AppState>,
@@ -51,7 +52,7 @@ pub async fn revoke_session(
     headers: HeaderMap,
     Path(session_id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let mut req = tonic::Request::new(pb::RevokeSessionRequest { session_id });
+    let mut req = tonic::Request::new(pb_session::RevokeSessionRequest { session_id });
     request_context.insert_into_metadata(req.metadata_mut());
     let req = add_auth_header(req, &headers);
     app_state.session_service.revoke_session(req).await?;

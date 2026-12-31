@@ -2,16 +2,15 @@
 
 use std::sync::Arc;
 
-use proto::auth_service::auth::v1 as pb;
-use proto::auth_service::auth::v1::session_service_server::SessionService;
-use proto::common::v1::SuccessResponse;
-use sqlx::PgPool;
-use tonic::{Request, Response, Status};
-
 use crate::config::Config;
 use crate::grpc::{access_claims, parse_uuid, success};
 use crate::services;
 use crate::state::AppState;
+use proto::auth_service::session::v1 as pb_session;
+use proto::auth_service::session::v1::session_service_server::SessionService;
+use proto::common::v1::SuccessResponse;
+use sqlx::PgPool;
+use tonic::{Request, Response, Status};
 
 pub struct SessionServiceImpl {
     config: Arc<Config>,
@@ -38,7 +37,7 @@ impl SessionService for SessionServiceImpl {
     async fn logout_all(
         &self,
         request: Request<()>,
-    ) -> Result<Response<pb::LogoutAllResponse>, Status> {
+    ) -> Result<Response<pb_session::LogoutAllResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let resp = services::session::logout_all(&self.pg_pool, claims).await?;
         Ok(resp.into())
@@ -47,19 +46,19 @@ impl SessionService for SessionServiceImpl {
     async fn list_sessions(
         &self,
         request: Request<()>,
-    ) -> Result<Response<pb::ListSessionsResponse>, Status> {
+    ) -> Result<Response<pb_session::ListSessionsResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let sessions = services::session::list_sessions(&self.pg_pool, claims).await?;
         let sessions = sessions
             .into_iter()
-            .map(pb::SessionResponse::from)
+            .map(pb_session::SessionResponse::from)
             .collect();
-        Ok(Response::new(pb::ListSessionsResponse { sessions }))
+        Ok(Response::new(pb_session::ListSessionsResponse { sessions }))
     }
 
     async fn revoke_session(
         &self,
-        request: Request<pb::RevokeSessionRequest>,
+        request: Request<pb_session::RevokeSessionRequest>,
     ) -> Result<Response<SuccessResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let session_id = parse_uuid("session_id", &request.into_inner().session_id)?;
