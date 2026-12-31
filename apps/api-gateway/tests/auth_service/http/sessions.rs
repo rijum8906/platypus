@@ -6,14 +6,14 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth_service::auth::{AuthResponse, SessionResponse};
+use contracts::auth_service::auth::AuthResponse;
 use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use sqlx::PgPool;
-
 use crate::common::{app, seed_user};
+use contracts::auth_service::session::SessionResponse;
+use sqlx::PgPool;
 
 /// Logs in through the router and returns the access token it issued.
 async fn login(app: Router, email: &str, password: &str) -> String {
@@ -233,13 +233,7 @@ async fn http_revoke_session_returns_400_for_a_malformed_id(pool: PgPool) {
     let app = app(pool.clone()).await;
     let token = login(app.clone(), "erin@example.com", "hunter2").await;
 
-    let resp = send(
-        app,
-        "DELETE",
-        "/api/v1/sessions/not-a-uuid",
-        Some(&token),
-    )
-    .await;
+    let resp = send(app, "DELETE", "/api/v1/sessions/not-a-uuid", Some(&token)).await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 

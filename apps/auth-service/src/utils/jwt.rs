@@ -7,9 +7,9 @@
 use std::cmp::PartialEq;
 use std::fmt::Display;
 
-use common::auth::AccessClaims;
 use crate::models::TokenScope;
 use chrono::Duration;
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
@@ -210,7 +210,14 @@ mod tests {
     #[test]
     fn scoped_token_carries_email_when_given() {
         let uid = Uuid::new_v4();
-        let token = sign_scoped_token(uid, Some("new@example.com"), TokenScope::ChangeEmail, "test-secret", 600).unwrap();
+        let token = sign_scoped_token(
+            uid,
+            Some("new@example.com"),
+            TokenScope::ChangeEmail,
+            "test-secret",
+            600,
+        )
+        .unwrap();
         let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
         assert_eq!(claims.sub_email.as_deref(), Some("new@example.com"));
     }
@@ -218,7 +225,8 @@ mod tests {
     #[test]
     fn scoped_token_omits_email_when_none() {
         let uid = Uuid::new_v4();
-        let token = sign_scoped_token(uid, None, TokenScope::PasswordReset, "test-secret", 600).unwrap();
+        let token =
+            sign_scoped_token(uid, None, TokenScope::PasswordReset, "test-secret", 600).unwrap();
         let claims = verify_scoped_token(token.as_bytes(), "test-secret").unwrap();
         assert_eq!(claims.sub_email, None);
     }

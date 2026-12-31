@@ -5,8 +5,8 @@ pub mod session;
 pub mod user;
 
 use common::auth::AccessClaims;
-use common::request::RequestContext;
 use common::error::api::{ApiError, FieldError};
+use common::request::RequestContext;
 use jsonwebtoken::{DecodingKey, Validation, decode};
 use proto::common::v1::SuccessResponse;
 use tonic::{Request, Response, Status};
@@ -22,7 +22,10 @@ pub(crate) fn request_context<T>(request: &Request<T>) -> Result<RequestContext,
     Ok(request.metadata().try_into()?)
 }
 
-pub(crate) fn access_claims<T>(request: &Request<T>, config: &Config) -> Result<AccessClaims, Status> {
+pub(crate) fn access_claims<T>(
+    request: &Request<T>,
+    config: &Config,
+) -> Result<AccessClaims, Status> {
     let header = request
         .metadata()
         .get("authorization")
@@ -36,7 +39,9 @@ pub(crate) fn access_claims<T>(request: &Request<T>, config: &Config) -> Result<
     let key = DecodingKey::from_secret(config.access_jwt_secret.as_bytes())
         .map_err(|e| ApiError::Internal(anyhow::anyhow!("invalid JWT secret: {e}")))?;
 
-    let data = decode::<AccessClaims>(token, &key, &Validation::default()).map_err(|e| match e.kind() {
+    let data = decode::<AccessClaims>(token, &key, &Validation::default()).map_err(|e| match e
+        .kind()
+    {
         jsonwebtoken::errors::ErrorKind::ExpiredSignature => Status::from(ApiError::TokenExpired),
         _ => Status::from(ApiError::InvalidAuth),
     })?;

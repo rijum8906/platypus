@@ -1,8 +1,8 @@
 //! `POST /api/v1/auth/register` through the service layer.
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::password::verify_password;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{RegisterRequest, TokenKind};
 use jsonwebtoken::{DecodingKey, Validation, decode};
@@ -227,7 +227,7 @@ async fn register_rejects_duplicate_username(pool: PgPool) {
 }
 
 /// A failure after the account insert must not leave a half-registered user
-/// behind: registration writes the account, profile, and session in one
+/// behind: registration writes the account, user, and session in one
 /// transaction, so the account insert has to roll back with the rest.
 #[sqlx::test]
 async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
@@ -239,7 +239,7 @@ async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
         r#"
         CREATE FUNCTION reject_profile_insert() RETURNS trigger AS $$
         BEGIN
-            RAISE EXCEPTION 'profile insert rejected for test';
+            RAISE EXCEPTION 'user insert rejected for test';
         END;
         $$ LANGUAGE plpgsql;
 
@@ -259,7 +259,7 @@ async fn register_rolls_back_when_profile_insert_fails(pool: PgPool) {
         test_context(),
     )
     .await
-    .expect_err("profile insert failure should fail registration");
+    .expect_err("user insert failure should fail registration");
 
     assert!(matches!(err, ApiError::Internal(_)));
 

@@ -50,7 +50,10 @@ impl SessionService for SessionServiceImpl {
     ) -> Result<Response<pb::ListSessionsResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let sessions = services::session::list_sessions(&self.pg_pool, claims).await?;
-        let sessions = sessions.into_iter().map(pb::SessionResponse::from).collect();
+        let sessions = sessions
+            .into_iter()
+            .map(pb::SessionResponse::from)
+            .collect();
         Ok(Response::new(pb::ListSessionsResponse { sessions }))
     }
 

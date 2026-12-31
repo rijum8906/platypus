@@ -105,11 +105,12 @@ async fn http_reset_password_returns_204_and_changes_the_password(pool: PgPool) 
         StatusCode::OK
     );
 
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(used);
 }
 
@@ -166,10 +167,11 @@ async fn http_reset_password_returns_400_for_a_weak_new_password(pool: PgPool) {
     assert!(fields.iter().any(|f| f["field"] == "new_password"));
 
     // The token was not consumed by the rejected request.
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(!used);
 }

@@ -1,4 +1,4 @@
-//! `GET /api/v1/users/profile/{profile_id}` through the real router.
+//! `GET /api/v1/users/user/{profile_id}` through the real router.
 
 use axum::{
     Router,
@@ -12,12 +12,12 @@ use sqlx::PgPool;
 
 use crate::common::{app, seed_user};
 
-/// Sends `GET /api/v1/users/profile/{profile_id}` with no auth header.
+/// Sends `GET /api/v1/users/user/{profile_id}` with no auth header.
 async fn get_profile(app: Router, profile_id: &str) -> axum::http::Response<Body> {
     app.oneshot(
         Request::builder()
             .method("GET")
-            .uri(format!("/api/v1/users/profile/{profile_id}"))
+            .uri(format!("/api/v1/users/user/{profile_id}"))
             .body(Body::empty())
             .unwrap(),
     )
@@ -31,7 +31,7 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 }
 
 // ============================================================
-// handlers::auth::profile — GET /api/v1/users/profile/{profile_id}
+// handlers::auth::user — GET /api/v1/users/user/{profile_id}
 // ============================================================
 
 #[sqlx::test(migrations = "../auth-service/migrations")]
@@ -61,7 +61,12 @@ async fn http_profile_returns_only_public_fields(pool: PgPool) {
     assert_eq!(json["about"], "Hello there");
     assert_eq!(json["avatar_url"], "https://example.com/avatar.png");
     // Only the three public fields are present; internal columns stay hidden.
-    let fields: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    let fields: Vec<&str> = json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     let mut fields = fields;
     fields.sort_unstable();
     assert_eq!(fields, ["about", "avatar_url", "name"]);

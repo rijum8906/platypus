@@ -1,10 +1,10 @@
 //! Queries against the `profiles` table.
 //!
-//! Each user has exactly one profile, created in the same transaction as the
+//! Each user has exactly one user, created in the same transaction as the
 //! account. Functions return [`ApiResult`] with database errors already mapped.
 //!
-//! Does NOT belong here: deciding what a missing profile means for a caller
-//! (services map `Ok(None)` to 404 or 500) and profile response shaping.
+//! Does NOT belong here: deciding what a missing user means for a caller
+//! (services map `Ok(None)` to 404 or 500) and user response shaping.
 
 use common::error::api::{ApiError, ApiResult};
 use sqlx::PgExecutor;
@@ -12,14 +12,14 @@ use uuid::Uuid;
 
 use crate::models::Profile;
 
-/// Inserts a profile row for a freshly-created user.
+/// Inserts a user row for a freshly-created user.
 ///
 /// Part of the `register` transaction: the caller passes the transaction so
-/// the profile row is rolled back with the account if a later step fails.
+/// the user row is rolled back with the account if a later step fails.
 ///
 /// # Errors
 ///
-/// - [`ApiError::Conflict`] when a profile already exists for `user_id`.
+/// - [`ApiError::Conflict`] when a user already exists for `user_id`.
 /// - [`ApiError::NotFound`] when `user_id` does not exist (foreign-key
 ///   violation).
 /// - [`ApiError::Internal`] for any other database failure.
@@ -47,10 +47,10 @@ where
     .bind(avatar_url)
     .fetch_one(executor)
     .await
-    .map_err(|e| super::map_insert_error(e, ApiError::conflict("profile already exists")))
+    .map_err(|e| super::map_insert_error(e, ApiError::conflict("user already exists")))
 }
 
-/// Fetches a profile by primary key.
+/// Fetches a user by primary key.
 ///
 /// # Errors
 ///
@@ -68,12 +68,12 @@ where
     )
 }
 
-/// Fetches a profile by its owning user.
+/// Fetches a user by its owning user.
 ///
 /// # Errors
 ///
 /// - [`ApiError::Internal`] when the query fails.
-/// - A user without a profile (should not happen for registered users, but
+/// - A user without a user (should not happen for registered users, but
 ///   possible during migrations) is `Ok(None)`.
 pub async fn find_by_user_id<'e, E>(executor: E, user_id: Uuid) -> ApiResult<Option<Profile>>
 where
@@ -87,7 +87,7 @@ where
     )
 }
 
-/// Permanently removes a profile row and returns the number of rows deleted.
+/// Permanently removes a user row and returns the number of rows deleted.
 ///
 /// # Errors
 ///

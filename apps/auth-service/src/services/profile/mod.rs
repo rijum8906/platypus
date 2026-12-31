@@ -5,7 +5,7 @@
 //! response status.
 
 use common::error::api::{ApiError, ApiResult};
-use contracts::auth_service::profile::ProfileResponse;
+use contracts::auth_service::user::ProfileResponse;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -13,17 +13,17 @@ use crate::repositories;
 
 /// Returns a user's short public info.
 ///
-/// Looks the profile up by its own id, not by user id, so the result only
+/// Looks the user up by its own id, not by user id, so the result only
 /// contains fields that may be shown to other users.
 ///
 /// # Errors
 ///
-/// - [`ApiError::NotFound`] when no profile has this id.
+/// - [`ApiError::NotFound`] when no user has this id.
 /// - [`ApiError::Internal`] when the lookup query fails.
 pub async fn profile(pool: &PgPool, profile_id: Uuid) -> ApiResult<ProfileResponse> {
     let profile = repositories::profile::find_by_id(pool, profile_id)
         .await?
-        .ok_or(ApiError::NotFound(format!("profile {}", profile_id)))?;
+        .ok_or(ApiError::NotFound(format!("user {}", profile_id)))?;
 
     Ok(ProfileResponse {
         name: profile.name,

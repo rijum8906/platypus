@@ -4,15 +4,15 @@
 //! repositories. They are not API contracts — anything sent over HTTP lives in
 //! the `contracts` crate instead.
 
-use core::fmt;
-use std::fmt::Formatter;
 use chrono::{DateTime, Utc};
+use contracts::auth_service::session::SessionResponse;
+use core::fmt;
 use serde::{Deserialize, Serialize};
-use sqlx::prelude::FromRow;
 use sqlx::Type;
+use sqlx::prelude::FromRow;
 use sqlx::types::ipnetwork::IpNetwork;
+use std::fmt::Formatter;
 use uuid::Uuid;
-use contracts::auth_service::auth::SessionResponse;
 
 /// Lifecycle state of a user account, stored in `users.status`.
 #[derive(Debug, Type, Default)]
@@ -52,7 +52,7 @@ pub struct User {
 
 /// A row from the `profiles` table.
 ///
-/// Each account has exactly one profile; see `docs/decisions/001-one-profile-per-account.md`.
+/// Each account has exactly one user; see `docs/decisions/001-one-user-per-account.md`.
 #[derive(Debug, FromRow)]
 pub struct Profile {
     pub id: Uuid,

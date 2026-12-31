@@ -1,6 +1,6 @@
-use axum::Router;
 use crate::routes::api::api_routes;
 use crate::state::AppState;
+use axum::Router;
 
 mod api;
 

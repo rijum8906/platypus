@@ -34,11 +34,7 @@ impl RequestContext {
 
     /// Rebuilds the context from gRPC metadata written by [`Self::insert_into_metadata`].
     pub fn get_from_metadata(md: &MetadataMap) -> Self {
-        let get = |key: &str| {
-            md.get(key)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
-        };
+        let get = |key: &str| md.get(key).and_then(|v| v.to_str().ok()).map(str::to_owned);
 
         let user_agent = get("user-agent");
         let device_id = get("x-device-id");

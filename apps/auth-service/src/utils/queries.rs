@@ -12,15 +12,15 @@ use uuid::Uuid;
 
 use crate::{models::Profile, repositories};
 
-/// Fetches the profile owned by `user_id`.
+/// Fetches the user owned by `user_id`.
 ///
-/// Every registered user gets a profile in the same transaction as the account,
-/// so a missing profile means the data is inconsistent rather than the caller
+/// Every registered user gets a user in the same transaction as the account,
+/// so a missing user means the data is inconsistent rather than the caller
 /// asking for the wrong user.
 ///
 /// # Errors
 ///
-/// - [`ApiError::Internal`] when the lookup query fails, or when no profile
+/// - [`ApiError::Internal`] when the lookup query fails, or when no user
 ///   exists for `user_id`.
 pub async fn get_user_profile(pool: &PgPool, user_id: Uuid) -> ApiResult<Profile> {
     let profile = repositories::profile::find_by_user_id(pool, user_id)

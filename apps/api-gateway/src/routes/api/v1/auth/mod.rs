@@ -1,9 +1,9 @@
-use axum::Router;
-use axum::middleware;
-use axum::routing::post;
 use crate::handlers;
 use crate::middlewares;
 use crate::state::AppState;
+use axum::Router;
+use axum::middleware;
+use axum::routing::post;
 
 mod email;
 mod mfa;

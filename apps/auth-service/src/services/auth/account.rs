@@ -1,10 +1,9 @@
-//! Account routes: registration, login, refresh, profile, and account deletion.
+//! Account routes: registration, login, refresh, user, and account deletion.
 //!
 //! `/register`, `/login`, `/refresh`, `/me`, and `DELETE /me` live here.
 //! Verifying passwords, issuing sessions, and deleting tokens are shared with
 //! [`crate::services::auth`].
 
-use common::auth::AccessClaims;
 use crate::models::{TokenScope, UserStatus};
 use crate::services::auth::{
     auth_response, find_user_by_email_or_username, issue_token_pair, my_profile_response,
@@ -22,7 +21,9 @@ use crate::{
     },
 };
 use chrono::{Duration, Utc};
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult};
+use common::request::RequestContext;
 use contracts::auth_service::auth::{
     AuthResponse, DeleteAccountRequest, LoginRequest, LoginResponse, MeResponse,
     MfaChallengeResponse, RefreshRequest, RefreshResponse, RegisterRequest,
@@ -30,7 +31,6 @@ use contracts::auth_service::auth::{
 use sqlx::PgPool;
 use std::sync::Arc;
 use validator::Validate;
-use common::request::RequestContext;
 
 /// Creates an account and issues its first token pair.
 ///
@@ -147,7 +147,9 @@ pub async fn login(
                 &config.scoped_jwt_secret,
                 config.scoped_token_ttl as i64,
             )
-            .map_err(|e| ApiError::Internal(anyhow::anyhow!("Signing scoped jwt failed, {0}", e)))?;
+            .map_err(|e| {
+                ApiError::Internal(anyhow::anyhow!("Signing scoped jwt failed, {0}", e))
+            })?;
 
             let hash = hash_token(&mfa_token);
             repositories::token::insert(
@@ -228,7 +230,7 @@ pub async fn refresh(
     })
 }
 
-/// Returns the authenticated user's account and profile details.
+/// Returns the authenticated user's account and user details.
 ///
 /// The user id comes from the verified access token's `sub` claim, so a caller
 /// can only read its own record.
@@ -238,7 +240,7 @@ pub async fn refresh(
 /// - [`ApiError::InvalidAuth`] when the token's `sub` is not a UUID.
 /// - [`ApiError::TokenInvalid`] when no user has this id.
 /// - [`ApiError::Internal`] when the user lookup fails, or when the user has no
-///   profile row.
+///   user row.
 pub async fn me(
     pool: &PgPool,
     _config: Arc<Config>,
@@ -253,7 +255,7 @@ pub async fn me(
     let profile = repositories::profile::find_by_user_id(pool, user_id)
         .await?
         .ok_or(ApiError::Internal(anyhow::anyhow!(
-            "User exists without profile {}",
+            "User exists without user {}",
             user_id
         )))?;
 

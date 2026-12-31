@@ -45,10 +45,8 @@ async fn login_access_token(app: Router, email: &str, password: &str) -> String 
     )
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
-    let parsed: AuthResponse = serde_json::from_slice(
-        &to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let parsed: AuthResponse =
+        serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
     parsed.access_token.value
 }
 
@@ -71,10 +69,8 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
     )
     .await;
     assert_eq!(setup.status(), StatusCode::OK);
-    let setup: SetupTotpResponse = serde_json::from_slice(
-        &to_bytes(setup.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let setup: SetupTotpResponse =
+        serde_json::from_slice(&to_bytes(setup.into_body(), usize::MAX).await.unwrap()).unwrap();
 
     let code = totp::code_at(&setup.secret, totp::now_secs()).unwrap();
     let enabled = post_json(
@@ -85,10 +81,8 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
     )
     .await;
     assert_eq!(enabled.status(), StatusCode::OK);
-    let _: EnableTotpResponse = serde_json::from_slice(
-        &to_bytes(enabled.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let _: EnableTotpResponse =
+        serde_json::from_slice(&to_bytes(enabled.into_body(), usize::MAX).await.unwrap()).unwrap();
 
     let login = post_json(
         app.clone(),
@@ -98,10 +92,8 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
     )
     .await;
     assert_eq!(login.status(), StatusCode::OK);
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(login.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(login.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(json["mfa_required"], true);
     assert!(json.get("access_token").is_none());
     let mfa_token = json["mfa_token"].as_str().unwrap().to_string();
@@ -122,10 +114,8 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
     )
     .await;
     assert_eq!(verify.status(), StatusCode::OK);
-    let auth: AuthResponse = serde_json::from_slice(
-        &to_bytes(verify.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let auth: AuthResponse =
+        serde_json::from_slice(&to_bytes(verify.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert!(!auth.access_token.value.is_empty());
 
     // The new access token works.
@@ -135,7 +125,10 @@ async fn http_login_returns_mfa_challenge_and_verify_returns_tokens(pool: PgPool
             Request::builder()
                 .method("GET")
                 .uri("/api/v1/users/me")
-                .header("authorization", format!("Bearer {}", auth.access_token.value))
+                .header(
+                    "authorization",
+                    format!("Bearer {}", auth.access_token.value),
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -181,13 +174,15 @@ async fn http_verify_mfa_returns_401_for_a_wrong_code(pool: PgPool) {
         json!({"email": "bob@example.com", "password": "Hunter2!"}),
     )
     .await;
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(login.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(login.into_body(), usize::MAX).await.unwrap()).unwrap();
     let mfa_token = json["mfa_token"].as_str().unwrap().to_string();
     let current = totp::code_at(&secret, totp::now_secs()).unwrap();
-    let wrong = if current == "000000" { "000001" } else { "000000" };
+    let wrong = if current == "000000" {
+        "000001"
+    } else {
+        "000000"
+    };
 
     let resp = post_json(
         app,
@@ -225,10 +220,8 @@ async fn http_verify_mfa_returns_400_for_missing_or_malformed_fields(pool: PgPoo
     .await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
     let fields = json["error"]["details"].as_array().unwrap();
     assert!(fields.iter().any(|f| f["field"] == "mfa_token"));

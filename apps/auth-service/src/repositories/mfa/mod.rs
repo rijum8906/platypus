@@ -18,10 +18,7 @@ use crate::models::MfaSettings;
 /// # Errors
 ///
 /// [`ApiError::Internal`] when the query fails. A missing row is `Ok(None)`.
-pub async fn find_by_user_id<'e, E>(
-    executor: E,
-    user_id: Uuid,
-) -> ApiResult<Option<MfaSettings>>
+pub async fn find_by_user_id<'e, E>(executor: E, user_id: Uuid) -> ApiResult<Option<MfaSettings>>
 where
     E: PgExecutor<'e>,
 {

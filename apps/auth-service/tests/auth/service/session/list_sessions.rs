@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::session::list_sessions`].
 
-use common::auth::AccessClaims;
 use auth_service::services::{auth, session};
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::LoginRequest;
 use sqlx::PgPool;
@@ -44,7 +44,7 @@ async fn login(pool: &PgPool, user_id: Uuid, email: &str) -> Uuid {
     .unwrap()
 }
 
-fn ids(sessions: &[contracts::auth_service::auth::SessionResponse]) -> Vec<Uuid> {
+fn ids(sessions: &[contracts::auth_service::session::SessionResponse]) -> Vec<Uuid> {
     sessions
         .iter()
         .map(|session| Uuid::parse_str(&session.id).unwrap())
@@ -64,9 +64,15 @@ async fn list_sessions_returns_active_sessions_newest_first(pool: PgPool) {
 
     // Pin created_at explicitly so ordering does not depend on clock resolution.
     sqlx::query("UPDATE sessions SET created_at = now() - interval '1 hour' WHERE id = $1")
-        .bind(first).execute(&pool).await.unwrap();
+        .bind(first)
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE sessions SET created_at = now() - interval '1 minute' WHERE id = $1")
-        .bind(second).execute(&pool).await.unwrap();
+        .bind(second)
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let sessions = session::list_sessions(&pool, claims(user_id, first))
         .await

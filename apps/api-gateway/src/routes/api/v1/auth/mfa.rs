@@ -1,7 +1,7 @@
-use axum::Router;
-use axum::routing::post;
 use crate::handlers;
 use crate::state::AppState;
+use axum::Router;
+use axum::routing::post;
 
 pub fn public_routes() -> Router<AppState> {
     Router::new().route("/mfa/verify", post(handlers::auth::v1::mfa::verify_mfa))
@@ -9,10 +9,7 @@ pub fn public_routes() -> Router<AppState> {
 
 pub fn private_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/mfa/totp/setup",
-            post(handlers::auth::v1::mfa::setup_totp),
-        )
+        .route("/mfa/totp/setup", post(handlers::auth::v1::mfa::setup_totp))
         .route(
             "/mfa/totp/enable",
             post(handlers::auth::v1::mfa::enable_totp),

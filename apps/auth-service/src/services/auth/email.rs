@@ -3,7 +3,6 @@
 //! `/email/verify`, `/email/verify/request`, `/email/change`, and
 //! `/email/change/confirm` live here.
 
-use common::auth::AccessClaims;
 use crate::models::{TokenScope, UserStatus};
 use crate::services::session::user_id;
 use crate::utils::jwt::{sign_scoped_token, verify_scoped_token};
@@ -11,6 +10,7 @@ use crate::utils::password::verify_password;
 use crate::utils::token::hash_token;
 use crate::{config::Config, repositories};
 use chrono::{Duration, Utc};
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult, FieldError};
 use contracts::auth_service::auth::{
     ChangeEmailConfirmRequest, ChangeEmailRequest, EmailVerifyRequest,

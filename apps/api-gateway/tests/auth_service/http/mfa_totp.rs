@@ -6,9 +6,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use contracts::auth_service::auth::{
-    AuthResponse, EnableTotpResponse, SetupTotpResponse,
-};
+use contracts::auth_service::auth::{AuthResponse, EnableTotpResponse, SetupTotpResponse};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -68,19 +66,17 @@ async fn http_setup_totp_returns_secret_and_uri(pool: PgPool) {
 
     let app = app(pool).await;
     let token = login_token(app.clone(), "alice@example.com", "Hunter2!").await;
-    let resp = post_json(
-        app,
-        "/api/v1/auth/mfa/totp/setup",
-        Some(&token),
-        json!({}),
-    )
-    .await;
+    let resp = post_json(app, "/api/v1/auth/mfa/totp/setup", Some(&token), json!({})).await;
 
     assert_eq!(resp.status(), StatusCode::OK);
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     let parsed: SetupTotpResponse = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(parsed.secret.len(), 32);
-    assert!(parsed.otpauth_uri.contains(&format!("secret={}", parsed.secret)));
+    assert!(
+        parsed
+            .otpauth_uri
+            .contains(&format!("secret={}", parsed.secret))
+    );
 }
 
 #[sqlx::test(migrations = "../auth-service/migrations")]
@@ -115,10 +111,8 @@ async fn http_enable_totp_returns_recovery_codes(pool: PgPool) {
     )
     .await;
     assert_eq!(setup.status(), StatusCode::OK);
-    let setup: SetupTotpResponse = serde_json::from_slice(
-        &to_bytes(setup.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let setup: SetupTotpResponse =
+        serde_json::from_slice(&to_bytes(setup.into_body(), usize::MAX).await.unwrap()).unwrap();
 
     let code = totp::code_at(&setup.secret, totp::now_secs()).unwrap();
     let resp = post_json(
@@ -130,10 +124,8 @@ async fn http_enable_totp_returns_recovery_codes(pool: PgPool) {
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
 
-    let parsed: EnableTotpResponse = serde_json::from_slice(
-        &to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let parsed: EnableTotpResponse =
+        serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(parsed.recovery_codes.len(), 8);
 
     let enabled: bool = sqlx::query_scalar("SELECT enabled FROM mfa_settings WHERE user_id = $1")
@@ -157,12 +149,14 @@ async fn http_enable_totp_returns_401_for_a_wrong_code(pool: PgPool) {
         json!({}),
     )
     .await;
-    let setup: SetupTotpResponse = serde_json::from_slice(
-        &to_bytes(setup.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let setup: SetupTotpResponse =
+        serde_json::from_slice(&to_bytes(setup.into_body(), usize::MAX).await.unwrap()).unwrap();
     let current = totp::code_at(&setup.secret, totp::now_secs()).unwrap();
-    let wrong = if current == "000000" { "000001" } else { "000000" };
+    let wrong = if current == "000000" {
+        "000001"
+    } else {
+        "000000"
+    };
 
     let resp = post_json(
         app,
@@ -198,9 +192,7 @@ async fn http_enable_totp_returns_400_for_a_malformed_code(pool: PgPool) {
     .await;
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(json["error"]["code"], "VALIDATION_FAILED");
 }

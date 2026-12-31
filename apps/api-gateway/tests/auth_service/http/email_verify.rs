@@ -145,13 +145,12 @@ async fn http_verify_email_returns_204_and_marks_verified(pool: PgPool) {
     let resp = verify_email(app(pool.clone()).await, json!({"token": token})).await;
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-    let verified: bool = sqlx::query_scalar(
-        "SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let verified: bool =
+        sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(verified);
 }
 

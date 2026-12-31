@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::auth::me`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::LoginRequest;
 use uuid::Uuid;
@@ -65,7 +65,7 @@ async fn me_returns_the_user_and_profile(pool: PgPool) {
     assert_eq!(resp.profile.about, None);
     assert_eq!(resp.profile.avatar_url, None);
 
-    // The profile returned belongs to the caller, not another user.
+    // The user returned belongs to the caller, not another user.
     let profile_id: Uuid = sqlx::query_scalar("SELECT id FROM profiles WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(&pool)
@@ -83,26 +83,18 @@ async fn me_reports_a_user_without_a_profile_as_internal(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = auth::me(
-        &pool,
-        test_config(),
-        claims(user_id, Uuid::new_v4()),
-    )
-    .await
-    .expect_err("a missing profile is a data inconsistency");
+    let err = auth::me(&pool, test_config(), claims(user_id, Uuid::new_v4()))
+        .await
+        .expect_err("a missing user is a data inconsistency");
 
     assert!(matches!(err, ApiError::Internal(_)));
 }
 
 #[sqlx::test]
 async fn me_rejects_an_unknown_user(pool: PgPool) {
-    let err = auth::me(
-        &pool,
-        test_config(),
-        claims(Uuid::new_v4(), Uuid::new_v4()),
-    )
-    .await
-    .expect_err("unknown user should fail");
+    let err = auth::me(&pool, test_config(), claims(Uuid::new_v4(), Uuid::new_v4()))
+        .await
+        .expect_err("unknown user should fail");
 
     assert!(matches!(err, ApiError::TokenInvalid));
 }

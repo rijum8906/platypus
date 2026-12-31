@@ -1,8 +1,8 @@
 //! Direct calls to [`auth_service::services::auth::change_password`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
 use chrono::{DateTime, Utc};
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{LoginRequest, PasswordChangeRequest};
 use uuid::Uuid;

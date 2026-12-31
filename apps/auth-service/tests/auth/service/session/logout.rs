@@ -4,9 +4,9 @@
 //! [`auth_service::middlewares::auth::require_auth`], so these tests build
 //! [`AccessClaims`] directly instead of signing and decoding a JWT.
 
-use common::auth::AccessClaims;
 use auth_service::services::{auth, session};
 use chrono::{DateTime, Utc};
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::LoginRequest;
 use uuid::Uuid;

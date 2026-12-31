@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
+use api_gateway::config::Config as GatewayConfig;
+use api_gateway::routes::build_router;
+use api_gateway::state::AppState;
 use argon2::password_hash::phc::SaltString;
 use auth_service::config::Config as AuthConfig;
 use auth_service::grpc::auth::AuthServiceImpl;
 use auth_service::grpc::session::SessionServiceImpl;
 use auth_service::grpc::user::UserServiceImpl;
 use auth_service::state::AppState as AuthState;
-use api_gateway::config::Config as GatewayConfig;
-use api_gateway::routes::build_router;
-use api_gateway::state::AppState;
 use axum::Router;
 use proto::auth_service::auth::v1::auth_service_client::AuthServiceClient;
 use proto::auth_service::auth::v1::auth_service_server::AuthServiceServer;

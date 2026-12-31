@@ -108,7 +108,9 @@ async fn verify_email_rejects_a_reused_token(pool: PgPool) {
     let user_id = seed_user(&pool, "bob@example.com", "Hunter2!").await;
     let token = verify_token(&pool, user_id).await;
 
-    verify(&pool, &token).await.expect("first verify should succeed");
+    verify(&pool, &token)
+        .await
+        .expect("first verify should succeed");
 
     let err = verify(&pool, &token)
         .await
@@ -263,11 +265,7 @@ async fn verify_email_concurrent_same_token_lets_only_one_succeed(pool: PgPool) 
                 token: token.clone(),
             },
         ),
-        auth::verify_email(
-            &pool,
-            cfg,
-            EmailVerifyRequest { token },
-        ),
+        auth::verify_email(&pool, cfg, EmailVerifyRequest { token },),
     );
 
     let successes = [first.is_ok(), second.is_ok()]

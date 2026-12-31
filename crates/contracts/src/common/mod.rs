@@ -20,4 +20,3 @@ pub struct DependencyHealth {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
-

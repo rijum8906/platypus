@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::auth::setup_totp`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use uuid::Uuid;
 
@@ -40,16 +40,18 @@ async fn setup_totp_stores_a_pending_secret_and_returns_uri(pool: PgPool) {
 
     assert_eq!(resp.secret.len(), 32);
     assert!(resp.otpauth_uri.starts_with("otpauth://totp/"));
-    assert!(resp.otpauth_uri.contains(&format!("secret={}", resp.secret)));
+    assert!(
+        resp.otpauth_uri
+            .contains(&format!("secret={}", resp.secret))
+    );
     assert!(resp.otpauth_uri.contains("issuer=Platypus"));
 
-    let (stored_secret, enabled): (String, bool) = sqlx::query_as(
-        "SELECT totp_secret, enabled FROM mfa_settings WHERE user_id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let (stored_secret, enabled): (String, bool) =
+        sqlx::query_as("SELECT totp_secret, enabled FROM mfa_settings WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(stored_secret, resp.secret);
     assert!(!enabled);
 }
@@ -63,11 +65,12 @@ async fn setup_totp_replaces_an_old_pending_secret(pool: PgPool) {
 
     assert_ne!(first.secret, second.secret);
 
-    let stored: String = sqlx::query_scalar("SELECT totp_secret FROM mfa_settings WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let stored: String =
+        sqlx::query_scalar("SELECT totp_secret FROM mfa_settings WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(stored, second.secret);
 }
 
@@ -118,4 +121,3 @@ async fn setup_totp_rejects_a_malformed_subject(pool: PgPool) {
     let err = setup(&pool, claims).await.unwrap_err();
     assert!(matches!(err, ApiError::InvalidAuth), "got {err:?}");
 }
-

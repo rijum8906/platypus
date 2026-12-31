@@ -1,12 +1,12 @@
+use crate::extractors::request_context::RequestContext;
 use crate::handlers::{add_auth_header, empty_request};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use crate::extractors::request_context::RequestContext;
 use common::error::api::ApiResult;
 use contracts::auth_service::auth::{DeleteAccountRequest, MeResponse};
-use contracts::auth_service::profile::ProfileResponse;
+use contracts::auth_service::user::ProfileResponse;
 use proto::auth_service::auth::v1 as pb;
 
 pub async fn me(

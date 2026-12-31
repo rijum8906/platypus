@@ -39,7 +39,11 @@ async fn body_json(resp: axum::http::Response<Body>) -> serde_json::Value {
 async fn http_forgot_password_returns_204_and_stores_a_token(pool: PgPool) {
     let user_id = seed_user(&pool, "alice@example.com", "Hunter2!").await;
 
-    let resp = forgot_password(app(pool.clone()).await, json!({"email": "alice@example.com"})).await;
+    let resp = forgot_password(
+        app(pool.clone()).await,
+        json!({"email": "alice@example.com"}),
+    )
+    .await;
 
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
@@ -56,7 +60,10 @@ async fn http_forgot_password_returns_401_for_an_unknown_account(pool: PgPool) {
     let resp = forgot_password(app(pool).await, json!({"email": "nobody@example.com"})).await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(body_json(resp).await["error"]["code"], "INVALID_CREDENTIALS");
+    assert_eq!(
+        body_json(resp).await["error"]["code"],
+        "INVALID_CREDENTIALS"
+    );
 }
 
 #[sqlx::test(migrations = "../auth-service/migrations")]

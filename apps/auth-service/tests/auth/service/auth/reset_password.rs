@@ -81,11 +81,12 @@ async fn reset_password_updates_the_password_and_consumes_the_token(pool: PgPool
         .await
         .expect("new password must work");
 
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(used, "the reset token must be marked used");
 }
 
@@ -258,11 +259,12 @@ async fn reset_password_rejects_a_weak_new_password(pool: PgPool) {
         other => panic!("expected Validation, got {other:?}"),
     }
 
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(!used, "a rejected request must not consume the token");
 }
 
@@ -374,11 +376,12 @@ async fn reset_password_rolls_back_the_token_when_the_password_update_fails(pool
     assert!(matches!(err, ApiError::Internal(_)));
 
     // The token use rolled back with the failed password update.
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(!used, "token must stay unused after rollback");
 
     login(&pool, "heidi@example.com", "Hunter2!")
@@ -425,11 +428,12 @@ async fn reset_password_concurrent_same_token_lets_only_one_succeed(pool: PgPool
         }
     }
 
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(used);
 }
 
@@ -474,9 +478,7 @@ async fn reset_password_rejects_a_jwt_scope_that_differs_from_the_row(pool: PgPo
 }
 
 #[sqlx::test]
-async fn reset_password_returns_internal_when_the_password_update_affects_no_rows(
-    pool: PgPool,
-) {
+async fn reset_password_returns_internal_when_the_password_update_affects_no_rows(pool: PgPool) {
     let user_id = seed_user(&pool, "karl@example.com", "Hunter2!").await;
     let token = reset_token(&pool, user_id, TokenScope::PasswordReset).await;
 
@@ -514,10 +516,11 @@ async fn reset_password_returns_internal_when_the_password_update_affects_no_row
     assert!(matches!(err, ApiError::Internal(_)));
 
     // The token use rolled back when the update affected no rows.
-    let used: bool = sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let used: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM tokens WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(!used);
 }

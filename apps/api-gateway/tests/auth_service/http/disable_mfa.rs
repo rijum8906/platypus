@@ -44,10 +44,8 @@ async fn login_access_token(app: Router, email: &str, password: &str) -> String 
     )
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
-    let parsed: AuthResponse = serde_json::from_slice(
-        &to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
+    let parsed: AuthResponse =
+        serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap();
     parsed.access_token.value
 }
 
@@ -61,11 +59,13 @@ async fn http_disable_mfa_returns_204_and_allows_normal_login(pool: PgPool) {
     let app = app(pool.clone()).await;
     let access_token = login_access_token(app.clone(), "alice@example.com", "Hunter2!").await;
 
-    sqlx::query("INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)")
-        .bind(user_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let resp = post_json(
         app.clone(),
@@ -92,11 +92,13 @@ async fn http_disable_mfa_returns_204_and_allows_normal_login(pool: PgPool) {
     )
     .await;
     assert_eq!(login.status(), StatusCode::OK);
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(login.into_body(), usize::MAX).await.unwrap(),
-    )
-    .unwrap();
-    assert!(json["access_token"]["value"].as_str().is_some_and(|s| !s.is_empty()));
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(login.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(
+        json["access_token"]["value"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
     assert!(json.get("mfa_required").is_none());
 }
 
@@ -138,11 +140,13 @@ async fn http_disable_mfa_returns_401_for_a_wrong_password(pool: PgPool) {
     let app = app(pool.clone()).await;
     let access_token = login_access_token(app.clone(), "carol@example.com", "Hunter2!").await;
 
-    sqlx::query("INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)")
-        .bind(user_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let resp = post_json(
         app,
@@ -174,11 +178,13 @@ async fn http_disable_mfa_returns_400_for_missing_credentials(pool: PgPool) {
     let app = app(pool.clone()).await;
     let access_token = login_access_token(app.clone(), "dave@example.com", "Hunter2!").await;
 
-    sqlx::query("INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)")
-        .bind(user_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', true)",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let resp = post_json(
         app,

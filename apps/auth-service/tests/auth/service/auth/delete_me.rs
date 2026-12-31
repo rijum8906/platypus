@@ -1,11 +1,11 @@
 //! Direct calls to [`auth_service::services::auth::delete_me`].
 
-use common::auth::AccessClaims;
 use auth_service::models::TokenScope;
 use auth_service::repositories;
 use auth_service::services::auth;
 use auth_service::utils::token::hash_token;
 use chrono::{Duration, Utc};
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{DeleteAccountRequest, LoginRequest};
 use uuid::Uuid;
@@ -65,13 +65,11 @@ async fn account_state(pool: &PgPool, user_id: Uuid) -> (bool, String) {
 
 /// Counts active sessions for `user_id`.
 async fn active_sessions(pool: &PgPool, user_id: Uuid) -> i64 {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    sqlx::query_scalar("SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 /// Counts stored tokens for `user_id`.

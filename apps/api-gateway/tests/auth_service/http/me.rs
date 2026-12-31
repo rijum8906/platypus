@@ -72,8 +72,8 @@ async fn http_me_returns_the_user_and_profile(pool: PgPool) {
     assert_eq!(json["user"]["email"], "alice@example.com");
     assert_eq!(json["user"]["username"], "alice");
     assert_eq!(json["user"]["email_verified_at"], serde_json::Value::Null);
-    assert_eq!(json["profile"]["name"], "alice");
-    assert_eq!(json["profile"]["display_name"], "alice");
+    assert_eq!(json["user"]["name"], "alice");
+    assert_eq!(json["user"]["display_name"], "alice");
     assert!(json["user"].get("password_hash").is_none());
 }
 

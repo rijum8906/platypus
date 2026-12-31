@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::auth::request_email_verification`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use uuid::Uuid;
 

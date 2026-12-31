@@ -248,11 +248,7 @@ where
 /// # Errors
 ///
 /// [`ApiError::Internal`] when the update fails.
-pub async fn revoke_by_id_and_user_id<'e, E>(
-    executor: E,
-    id: Uuid,
-    user_id: Uuid,
-) -> ApiResult<u64>
+pub async fn revoke_by_id_and_user_id<'e, E>(executor: E, id: Uuid, user_id: Uuid) -> ApiResult<u64>
 where
     E: PgExecutor<'e>,
 {
@@ -275,10 +271,7 @@ where
 /// # Errors
 ///
 /// [`ApiError::Internal`] when the update fails.
-pub async fn revoke_all_active_by_user_id<'e, E>(
-    executor: E,
-    user_id: Uuid,
-) -> ApiResult<u64>
+pub async fn revoke_all_active_by_user_id<'e, E>(executor: E, user_id: Uuid) -> ApiResult<u64>
 where
     E: PgExecutor<'e>,
 {

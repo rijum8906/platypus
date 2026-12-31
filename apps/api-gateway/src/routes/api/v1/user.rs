@@ -1,9 +1,9 @@
-use axum::Router;
-use axum::middleware;
-use axum::routing::get;
 use crate::handlers;
 use crate::middlewares;
 use crate::state::AppState;
+use axum::Router;
+use axum::middleware;
+use axum::routing::get;
 
 pub fn user_routes(state: AppState) -> Router<AppState> {
     let private: Router<AppState> = Router::new()

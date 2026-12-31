@@ -1,9 +1,9 @@
 //! Direct calls to [`auth_service::services::auth::recovery_codes`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::token::hash_token;
 use auth_service::utils::totp;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::RecoveryCodesRequest;
 use uuid::Uuid;
@@ -165,10 +165,7 @@ async fn recovery_codes_rejects_missing_or_ambiguous_credentials(pool: PgPool) {
     let user_id = seed_user(&pool, "erin@example.com", "Hunter2!").await;
     seed_mfa(&pool, user_id, true).await;
 
-    for (password, code) in [
-        (None, None),
-        (Some("Hunter2!"), Some("123456")),
-    ] {
+    for (password, code) in [(None, None), (Some("Hunter2!"), Some("123456"))] {
         let err = regenerate(&pool, claims(user_id), password, code)
             .await
             .unwrap_err();

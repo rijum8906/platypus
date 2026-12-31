@@ -1,8 +1,8 @@
-use axum::Router;
 use crate::routes::api::v1::auth::auth_routes;
 use crate::routes::api::v1::session::session_routes;
 use crate::routes::api::v1::user::user_routes;
 use crate::state::AppState;
+use axum::Router;
 
 mod auth;
 mod session;

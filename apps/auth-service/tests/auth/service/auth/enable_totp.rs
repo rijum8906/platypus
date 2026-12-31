@@ -1,9 +1,9 @@
 //! Direct calls to [`auth_service::services::auth::enable_totp`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::token::hash_token;
 use auth_service::utils::totp;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::EnableTotpRequest;
 use uuid::Uuid;
@@ -29,14 +29,7 @@ async fn enable(
     claims: AccessClaims,
     code: &str,
 ) -> Result<contracts::auth_service::auth::EnableTotpResponse, ApiError> {
-    auth::enable_totp(
-        pool,
-        claims,
-        EnableTotpRequest {
-            code: code.into(),
-        },
-    )
-    .await
+    auth::enable_totp(pool, claims, EnableTotpRequest { code: code.into() }).await
 }
 
 /// Inserts a pending MFA row with a known secret and returns the secret.
@@ -79,13 +72,12 @@ async fn enable_totp_enables_mfa_and_returns_hashed_recovery_codes(pool: PgPool)
     unique.dedup();
     assert_eq!(unique.len(), 8);
 
-    let (enabled, hashes): (bool, Vec<String>) = sqlx::query_as(
-        "SELECT enabled, recovery_code_hashes FROM mfa_settings WHERE user_id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let (enabled, hashes): (bool, Vec<String>) =
+        sqlx::query_as("SELECT enabled, recovery_code_hashes FROM mfa_settings WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(enabled);
     assert_eq!(hashes.len(), 8);
     for code in &resp.recovery_codes {
@@ -142,7 +134,10 @@ async fn enable_totp_rejects_a_malformed_code(pool: PgPool) {
 
     for code in ["", "12345", "1234567", "abcdef"] {
         let err = enable(&pool, claims(user_id), code).await.unwrap_err();
-        assert!(matches!(err, ApiError::Validation(_)), "code {code:?} got {err:?}");
+        assert!(
+            matches!(err, ApiError::Validation(_)),
+            "code {code:?} got {err:?}"
+        );
     }
 }
 

@@ -55,7 +55,7 @@ pub enum ApiError {
 
     #[error("forbidden")]
     Forbidden,
-    
+
     #[error("account already exists")]
     AccountAlreadyExists,
 
@@ -71,14 +71,14 @@ pub enum ApiError {
 
     #[error("token invalid")]
     TokenInvalid,
-    
+
     // ----- SESSION -----
     #[error("session expired")]
     SessionExpired,
-    
+
     #[error("session invalid")]
     SessionInvalid,
-    
+
     #[error("session not found")]
     SessionNotFound,
 
@@ -418,9 +418,7 @@ impl From<ApiError> for Status {
             ApiError::Validation(fields) => {
                 // Encode field errors in the status metadata so clients can
                 // parse them. Keep the top-level message generic.
-                let mut status = Status::invalid_argument(
-                    format_validation_message(&fields),
-                );
+                let mut status = Status::invalid_argument(format_validation_message(&fields));
                 if let Ok(val) = serde_json::to_string(&fields) {
                     if let Ok(hv) = tonic::metadata::MetadataValue::try_from(val.as_str()) {
                         status.metadata_mut().insert("field-errors", hv);
@@ -527,16 +525,12 @@ impl From<Status> for ApiError {
     }
 }
 
-fn api_error_from_code(
-    code: &str,
-    message: String,
-    fields: Option<Vec<FieldError>>,
-) -> ApiError {
+fn api_error_from_code(code: &str, message: String, fields: Option<Vec<FieldError>>) -> ApiError {
     match code {
         "BAD_REQUEST" => ApiError::BadRequest(message),
-        "VALIDATION_FAILED" => ApiError::Validation(
-            fields.unwrap_or_else(|| vec![FieldError::new("body", message)]),
-        ),
+        "VALIDATION_FAILED" => {
+            ApiError::Validation(fields.unwrap_or_else(|| vec![FieldError::new("body", message)]))
+        }
         "NOT_FOUND" => ApiError::NotFound(message),
         "INTERNAL_SERVER_ERROR" => ApiError::internal(message),
         "CONFLICT" => ApiError::Conflict(message),

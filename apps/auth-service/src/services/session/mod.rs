@@ -10,13 +10,12 @@
 //! [`crate::repositories::session`]). These functions decide when a session is
 //! usable and how the result is presented.
 
-use crate::repositories::session::OrderBy;
 use crate::repositories;
-use common::auth::AccessClaims;
+use crate::repositories::session::OrderBy;
 use chrono::Utc;
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult, FieldError};
-use contracts::auth_service::auth::SessionResponse;
-use contracts::auth_service::session::LogoutAllResponse;
+use contracts::auth_service::session::{LogoutAllResponse, SessionResponse};
 use sqlx::PgPool;
 use uuid::Uuid;
 

@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::auth::refresh`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{LoginRequest, LoginResponse, RefreshRequest};
 use jsonwebtoken::{DecodingKey, Validation, decode};
@@ -105,15 +105,9 @@ async fn refresh_rejects_a_revoked_session(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = auth::refresh(
-        &pool,
-        test_config(),
-        RefreshRequest {
-            refresh_token,
-        },
-    )
-    .await
-    .expect_err("revoked session should fail");
+    let err = auth::refresh(&pool, test_config(), RefreshRequest { refresh_token })
+        .await
+        .expect_err("revoked session should fail");
 
     assert!(matches!(err, ApiError::TokenRevoked));
 }
@@ -128,15 +122,9 @@ async fn refresh_rejects_an_expired_session(pool: PgPool) {
         .await
         .unwrap();
 
-    let err = auth::refresh(
-        &pool,
-        test_config(),
-        RefreshRequest {
-            refresh_token,
-        },
-    )
-    .await
-    .expect_err("expired session should fail");
+    let err = auth::refresh(&pool, test_config(), RefreshRequest { refresh_token })
+        .await
+        .expect_err("expired session should fail");
 
     assert!(matches!(err, ApiError::TokenExpired));
 }

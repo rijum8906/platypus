@@ -11,9 +11,9 @@
 //! [`crate::utils::jwt`]) and deciding whether a token is still valid — callers
 //! check `scope`, `used_at`, and `expires_at`.
 
-use common::error::api::{ApiError, ApiResult};
 use crate::models::{Token, TokenScope};
 use chrono::{DateTime, Utc};
+use common::error::api::{ApiError, ApiResult};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -61,18 +61,17 @@ where
 ///
 /// [`ApiError::Internal`] when the query fails. An unknown or already-used
 /// digest is reported as `Ok(None)`, not an error.
-pub async fn find_by_token_hash<'e, E>(
-    executor: E,
-    token_hash: &str,
-) -> ApiResult<Option<Token>>
+pub async fn find_by_token_hash<'e, E>(executor: E, token_hash: &str) -> ApiResult<Option<Token>>
 where
     E: PgExecutor<'e>,
 {
     Ok(
-        sqlx::query_as::<_, Token>("SELECT * FROM tokens WHERE token_hash = $1 AND used_at IS NULL")
-            .bind(token_hash)
-            .fetch_optional(executor)
-            .await?,
+        sqlx::query_as::<_, Token>(
+            "SELECT * FROM tokens WHERE token_hash = $1 AND used_at IS NULL",
+        )
+        .bind(token_hash)
+        .fetch_optional(executor)
+        .await?,
     )
 }
 

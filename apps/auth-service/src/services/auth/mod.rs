@@ -36,8 +36,8 @@ use crate::models::{Profile, User};
 use crate::utils::token::generate_token_pair;
 use crate::{config::Config, repositories, utils::jwt};
 use chrono::Utc;
-use common::request::RequestContext;
 use common::error::api::{ApiError, ApiResult};
+use common::request::RequestContext;
 use contracts::auth_service::auth::{
     AuthResponse, MyProfileResponse, MyUserResponse, TokenKind, TokenResponse, UserResponse,
 };
@@ -117,7 +117,7 @@ pub async fn issue_token_pair(
 
 /// Builds the response body shared by register and login.
 ///
-/// The email comes from the account and the display name from the profile, so
+/// The email comes from the account and the display name from the user, so
 /// both rows must already exist.
 pub(super) fn auth_response(
     user: User,
@@ -145,7 +145,7 @@ pub(super) fn auth_response(
     }
 }
 
-/// Maps a stored profile row to the profile part of `GET /me`.
+/// Maps a stored user row to the user part of `GET /me`.
 pub(super) fn my_profile_response(profile: Profile) -> MyProfileResponse {
     MyProfileResponse {
         id: profile.id,

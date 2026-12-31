@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use crate::common::seed_user;
 
 // ============================================================
-// services::profile::profile — GET /api/v1/auth/profile/{profile_id}
+// services::user::user — GET /api/v1/auth/user/{profile_id}
 // ============================================================
 
 #[sqlx::test]
@@ -35,7 +35,7 @@ async fn profile_returns_the_public_fields(pool: PgPool) {
 
     let resp = profile::profile(&pool, profile_id)
         .await
-        .expect("profile lookup should succeed");
+        .expect("user lookup should succeed");
 
     assert_eq!(resp.name, "alice");
     assert_eq!(resp.about.as_deref(), Some("Hello there"));
@@ -56,7 +56,7 @@ async fn profile_returns_none_for_unset_optional_fields(pool: PgPool) {
 
     let resp = profile::profile(&pool, profile_id)
         .await
-        .expect("profile lookup should succeed");
+        .expect("user lookup should succeed");
 
     assert_eq!(resp.name, "new");
     assert_eq!(resp.about, None);
@@ -67,7 +67,7 @@ async fn profile_returns_none_for_unset_optional_fields(pool: PgPool) {
 async fn profile_reports_an_unknown_id_as_not_found(pool: PgPool) {
     let err = profile::profile(&pool, Uuid::new_v4())
         .await
-        .expect_err("unknown profile should fail");
+        .expect_err("unknown user should fail");
 
     assert!(matches!(err, ApiError::NotFound(_)));
 }

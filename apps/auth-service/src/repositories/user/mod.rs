@@ -9,7 +9,7 @@
 //! lookups return `Ok(None)` and the caller decides.
 
 use common::error::api::{ApiError, ApiResult};
-use sqlx::{types::Uuid, PgExecutor};
+use sqlx::{PgExecutor, types::Uuid};
 
 use crate::models::User;
 
@@ -52,10 +52,12 @@ pub async fn find_by_id<'e, E>(executor: E, id: Uuid) -> ApiResult<Option<User>>
 where
     E: PgExecutor<'e>,
 {
-    Ok(sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
-        .bind(id)
-        .fetch_optional(executor)
-        .await?)
+    Ok(
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(executor)
+            .await?,
+    )
 }
 
 /// Fetches a user by email address.
@@ -72,10 +74,12 @@ pub async fn find_by_email<'e, E>(executor: E, email: &str) -> ApiResult<Option<
 where
     E: PgExecutor<'e>,
 {
-    Ok(sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
-        .bind(email)
-        .fetch_optional(executor)
-        .await?)
+    Ok(
+        sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = $1")
+            .bind(email)
+            .fetch_optional(executor)
+            .await?,
+    )
 }
 
 /// Fetches a user by username.
@@ -158,14 +162,12 @@ pub async fn update_email_and_mark_verified<'e, E>(
 where
     E: PgExecutor<'e>,
 {
-    let res = sqlx::query(
-        "UPDATE users SET email = $1, email_verified_at = now() WHERE id = $2",
-    )
-    .bind(email)
-    .bind(id)
-    .execute(executor)
-    .await
-    .map_err(|e| super::map_insert_error(e, ApiError::AccountAlreadyExists))?;
+    let res = sqlx::query("UPDATE users SET email = $1, email_verified_at = now() WHERE id = $2")
+        .bind(email)
+        .bind(id)
+        .execute(executor)
+        .await
+        .map_err(|e| super::map_insert_error(e, ApiError::AccountAlreadyExists))?;
 
     Ok(res.rows_affected())
 }
@@ -183,12 +185,10 @@ pub async fn soft_delete<'e, E>(executor: E, id: Uuid) -> ApiResult<u64>
 where
     E: PgExecutor<'e>,
 {
-    let res = sqlx::query(
-        "UPDATE users SET deleted_at = now(), status = 'deleted' WHERE id = $1",
-    )
-    .bind(id)
-    .execute(executor)
-    .await?;
+    let res = sqlx::query("UPDATE users SET deleted_at = now(), status = 'deleted' WHERE id = $1")
+        .bind(id)
+        .execute(executor)
+        .await?;
 
     Ok(res.rows_affected())
 }

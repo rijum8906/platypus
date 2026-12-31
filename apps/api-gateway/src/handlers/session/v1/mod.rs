@@ -1,12 +1,12 @@
+use crate::extractors::request_context::RequestContext;
 use crate::handlers::{add_auth_header, empty_request};
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use crate::extractors::request_context::RequestContext;
 use common::error::api::ApiResult;
-use contracts::auth_service::auth::SessionResponse;
 use contracts::auth_service::session::LogoutAllResponse;
+use contracts::auth_service::session::SessionResponse;
 use proto::auth_service::auth::v1 as pb;
 
 pub async fn logout(

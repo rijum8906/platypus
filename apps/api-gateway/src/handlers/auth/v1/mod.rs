@@ -1,8 +1,8 @@
+use crate::extractors::request_context::RequestContext;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use crate::extractors::request_context::RequestContext;
 use common::error::api::ApiResult;
 use contracts::auth_service::auth::{
     AuthResponse, LoginRequest, LoginResponse, RefreshRequest, RefreshResponse, RegisterRequest,

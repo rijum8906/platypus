@@ -25,7 +25,8 @@ async fn http_register_returns_201_and_tokens(pool: PgPool) {
         "password": "Hunter2!",
     })
     .to_string();
-    let resp = app(pool.clone()).await
+    let resp = app(pool.clone())
+        .await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -62,7 +63,8 @@ async fn http_register_rejects_weak_password(pool: PgPool) {
         "password": "password1",
     })
     .to_string();
-    let resp = app(pool).await
+    let resp = app(pool)
+        .await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -94,7 +96,8 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
         "password": "Hunter2!",
     })
     .to_string();
-    let resp = app(pool).await
+    let resp = app(pool)
+        .await
         .oneshot(
             Request::builder()
                 .method("POST")
@@ -117,7 +120,8 @@ async fn http_register_returns_409_on_duplicate_email(pool: PgPool) {
 #[sqlx::test(migrations = "../auth-service/migrations")]
 async fn http_register_returns_400_json_shape_on_empty_fields(pool: PgPool) {
     let body = json!({"name": "", "email": "", "username": "", "password": ""}).to_string();
-    let resp = app(pool).await
+    let resp = app(pool)
+        .await
         .oneshot(
             Request::builder()
                 .method("POST")

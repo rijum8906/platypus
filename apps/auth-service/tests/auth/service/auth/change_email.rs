@@ -1,7 +1,7 @@
 //! Direct calls to [`auth_service::services::auth::change_email`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::ChangeEmailRequest;
 use uuid::Uuid;

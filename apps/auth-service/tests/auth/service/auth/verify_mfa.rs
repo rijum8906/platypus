@@ -18,14 +18,12 @@ use crate::common::{seed_user, test_config, test_context};
 /// Stores an enabled MFA row with a fresh secret and returns the secret.
 async fn seed_enabled_mfa(pool: &PgPool, user_id: Uuid) -> String {
     let secret = totp::generate_secret();
-    sqlx::query(
-        "INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, $2, true)",
-    )
-    .bind(user_id)
-    .bind(&secret)
-    .execute(pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, $2, true)")
+        .bind(user_id)
+        .bind(&secret)
+        .execute(pool)
+        .await
+        .unwrap();
     secret
 }
 
@@ -282,11 +280,13 @@ async fn verify_mfa_rejects_missing_or_malformed_fields(pool: PgPool) {
 #[sqlx::test]
 async fn verify_mfa_rejects_when_mfa_is_not_enabled(pool: PgPool) {
     let user_id = seed_user(&pool, "frank@example.com", "Hunter2!").await;
-    sqlx::query("INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', false)")
-        .bind(user_id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO mfa_settings (user_id, totp_secret, enabled) VALUES ($1, 'SECRET', false)",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let token = sign_scoped_token(
         user_id,
         None,

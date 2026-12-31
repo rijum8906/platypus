@@ -1,7 +1,7 @@
-use axum::Router;
-use axum::routing::post;
 use crate::handlers;
 use crate::state::AppState;
+use axum::Router;
+use axum::routing::post;
 
 pub fn public_routes() -> Router<AppState> {
     Router::new()

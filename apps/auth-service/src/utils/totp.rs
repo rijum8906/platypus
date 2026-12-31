@@ -85,7 +85,11 @@ fn hotp(key: &[u8], counter: u64) -> String {
         digest[offset + 2],
         digest[offset + 3],
     ]);
-    format!("{:0width$}", binary % 10u32.pow(DIGITS), width = DIGITS as usize)
+    format!(
+        "{:0width$}",
+        binary % 10u32.pow(DIGITS),
+        width = DIGITS as usize
+    )
 }
 
 /// Compares two byte strings in time independent of their content.
@@ -107,7 +111,11 @@ mod tests {
     fn generate_secret_is_32_base32_chars() {
         let secret = generate_secret();
         assert_eq!(secret.len(), 32);
-        assert!(secret.bytes().all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b)));
+        assert!(
+            secret
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b))
+        );
         assert!(BASE32_NOPAD.decode(secret.as_bytes()).is_ok());
         assert_ne!(secret, generate_secret());
     }
@@ -123,7 +131,11 @@ mod tests {
             (20_000_000_000, "353130"),
         ];
         for (time, expected) in vectors {
-            assert_eq!(code_at(RFC_SECRET, time).as_deref(), Some(expected), "time {time}");
+            assert_eq!(
+                code_at(RFC_SECRET, time).as_deref(),
+                Some(expected),
+                "time {time}"
+            );
         }
     }
 
@@ -143,7 +155,11 @@ mod tests {
         assert!(!verify_code(RFC_SECRET, &old, now));
         assert!(!verify_code(RFC_SECRET, "abcdef", now));
         assert!(!verify_code(RFC_SECRET, "12345", now));
-        assert!(!verify_code("not-base32!", &code_at(RFC_SECRET, now).unwrap(), now));
+        assert!(!verify_code(
+            "not-base32!",
+            &code_at(RFC_SECRET, now).unwrap(),
+            now
+        ));
     }
 
     #[test]

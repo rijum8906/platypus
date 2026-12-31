@@ -38,7 +38,9 @@ async fn login(app: Router, email: &str, password: &str) -> String {
 
 /// Sends `POST /api/v1/sessions/logout` with an optional bearer token.
 async fn logout(app: Router, token: Option<&str>) -> axum::http::Response<Body> {
-    let mut request = Request::builder().method("POST").uri("/api/v1/sessions/logout");
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/sessions/logout");
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
     }

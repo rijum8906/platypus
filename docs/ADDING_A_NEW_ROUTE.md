@@ -247,7 +247,7 @@ pub async fn set_display_name(
 
     let profile = repositories::profile::find_by_user_id(pool, user_id)
         .await?
-        .ok_or_else(|| ApiError::not_found("profile"))?;
+        .ok_or_else(|| ApiError::not_found("user"))?;
 
     repositories::profile::update_display_name(pool, profile.id, &req.display_name).await?;
 
@@ -338,7 +338,7 @@ client, return the JSON response.
 /// # Errors
 ///
 /// - `400` ([`ApiError::Validation`]) when the body is malformed.
-/// - `404` ([`ApiError::NotFound`]) when the caller has no profile.
+/// - `404` ([`ApiError::NotFound`]) when the caller has no user.
 /// - `500` when the update fails.
 pub async fn set_display_name(
     State(mut app_state): State<AppState>,

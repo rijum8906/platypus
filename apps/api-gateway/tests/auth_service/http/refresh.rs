@@ -1,11 +1,11 @@
 //! `POST /api/v1/auth/refresh` through the real router.
 
-use common::auth::AccessClaims;
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use common::auth::AccessClaims;
 use contracts::auth_service::auth::AuthResponse;
 use jsonwebtoken::{DecodingKey, Validation, decode};
 use serde_json::json;

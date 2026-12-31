@@ -130,13 +130,7 @@ async fn http_change_password_returns_401_for_a_wrong_old_password(pool: PgPool)
     let app = app(pool.clone()).await;
     let current = login(app.clone(), "bob@example.com", "Hunter2!").await;
 
-    let resp = change_password(
-        app,
-        Some(&current.access_token.value),
-        "wrong",
-        "NewPass3!",
-    )
-    .await;
+    let resp = change_password(app, Some(&current.access_token.value), "wrong", "NewPass3!").await;
 
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(body_json(resp).await["error"]["code"], "INVALID_AUTH");

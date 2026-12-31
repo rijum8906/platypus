@@ -7,8 +7,6 @@
 use std::sync::Arc;
 
 use crate::config::Config;
-use common::auth::AccessClaims;
-use common::request::RequestContext;
 use crate::models::{TokenScope, User, UserStatus};
 use crate::repositories;
 use crate::services::auth::{auth_response, issue_token_pair};
@@ -16,7 +14,9 @@ use crate::services::session::user_id;
 use crate::utils::jwt::verify_scoped_token;
 use crate::utils::token::{generate_token, hash_token};
 use crate::utils::{self, password::verify_password, totp};
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult};
+use common::request::RequestContext;
 use contracts::auth_service::auth::{
     AuthResponse, DisableMfaRequest, EnableTotpRequest, EnableTotpResponse, RecoveryCodesRequest,
     RecoveryCodesResponse, SetupTotpResponse, VerifyMfaRequest,
@@ -191,10 +191,7 @@ pub async fn verify_mfa(
 ) -> ApiResult<AuthResponse> {
     req.validate()?;
 
-    let scoped_claims = verify_scoped_token(
-        req.mfa_token.as_bytes(),
-        &config.scoped_jwt_secret,
-    )?;
+    let scoped_claims = verify_scoped_token(req.mfa_token.as_bytes(), &config.scoped_jwt_secret)?;
 
     let token_hash = hash_token(&req.mfa_token);
     let token = repositories::token::find_by_token_hash(pool, &token_hash)
@@ -277,7 +274,13 @@ pub async fn disable_mfa(
     let user = load_active_user(pool, &access_claims).await?;
     let settings = load_enabled_mfa(pool, user.id).await?;
 
-    check_mfa_credential(&user, &settings, req.password.as_deref(), req.code.as_deref()).await?;
+    check_mfa_credential(
+        &user,
+        &settings,
+        req.password.as_deref(),
+        req.code.as_deref(),
+    )
+    .await?;
 
     let rows = repositories::mfa::delete_by_user_id(pool, user.id).await?;
     if rows == 0 {
@@ -313,7 +316,13 @@ pub async fn recovery_codes(
     let user = load_active_user(pool, &access_claims).await?;
     let settings = load_enabled_mfa(pool, user.id).await?;
 
-    check_mfa_credential(&user, &settings, req.password.as_deref(), req.code.as_deref()).await?;
+    check_mfa_credential(
+        &user,
+        &settings,
+        req.password.as_deref(),
+        req.code.as_deref(),
+    )
+    .await?;
 
     let (codes, hashes) = generate_recovery_codes();
     let rows = repositories::mfa::replace_recovery_codes(pool, user.id, hashes).await?;

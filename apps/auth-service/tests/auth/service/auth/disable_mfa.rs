@@ -1,8 +1,8 @@
 //! Direct calls to [`auth_service::services::auth::disable_mfa`].
 
-use common::auth::AccessClaims;
 use auth_service::services::auth;
 use auth_service::utils::totp;
+use common::auth::AccessClaims;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{DisableMfaRequest, LoginRequest, LoginResponse};
 use uuid::Uuid;
@@ -153,10 +153,7 @@ async fn disable_mfa_rejects_missing_or_ambiguous_credentials(pool: PgPool) {
     let user_id = seed_user(&pool, "erin@example.com", "Hunter2!").await;
     seed_mfa(&pool, user_id, true).await;
 
-    for (password, code) in [
-        (None, None),
-        (Some("Hunter2!"), Some("123456")),
-    ] {
+    for (password, code) in [(None, None), (Some("Hunter2!"), Some("123456"))] {
         let err = disable(&pool, claims(user_id), password, code)
             .await
             .unwrap_err();

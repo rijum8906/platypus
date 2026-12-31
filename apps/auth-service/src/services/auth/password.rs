@@ -2,7 +2,6 @@
 //!
 //! `/password/forgot`, `/password/reset`, and `/password/change` live here.
 
-use common::auth::AccessClaims;
 use crate::models::TokenScope;
 use crate::services::auth::find_user_by_email_or_username;
 use crate::services::session::{session_id, user_id};
@@ -10,9 +9,10 @@ use crate::utils::jwt::{sign_scoped_token, verify_scoped_token};
 use crate::utils::password::{hash_password, verify_password};
 use crate::utils::token::hash_token;
 use crate::{config::Config, repositories};
-use common::request::RequestContext;
 use chrono::{Duration, Utc};
+use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult};
+use common::request::RequestContext;
 use contracts::auth_service::auth::{
     ForgotPasswordRequest, PasswordChangeRequest, PasswordResetRequest,
 };

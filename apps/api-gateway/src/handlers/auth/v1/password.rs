@@ -1,9 +1,9 @@
+use crate::extractors::request_context::RequestContext;
 use crate::handlers::add_auth_header;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use crate::extractors::request_context::RequestContext;
 use common::error::api::ApiResult;
 use contracts::auth_service::auth::{
     ForgotPasswordRequest, PasswordChangeRequest, PasswordResetRequest,

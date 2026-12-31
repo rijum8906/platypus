@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
+use crate::config::Config;
 use sqlx::PgPool;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use crate::config::Config;
 
 /// State cloned into every request handler by the router.
 ///
@@ -39,7 +39,7 @@ impl AppState {
             started_at: None,
         }
     }
-    
+
     /// Returns how many seconds the process has been running.
     ///
     /// Measured from the moment [`AppState`] was constructed.
