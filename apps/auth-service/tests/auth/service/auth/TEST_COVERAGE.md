@@ -140,7 +140,7 @@ File: `forgot_password.rs`
 
 - `forgot_password_stores_a_reset_token_for_the_email` : Stores one `password_reset` token for the email; it is unused and not expired.
 - `forgot_password_accepts_a_username` : Lookup by username also stores a reset token.
-- `forgot_password_rejects_an_unknown_account` : Unknown email returns `InvalidCredentials`.
+- `forgot_password_hides_an_unknown_account` : Unknown email returns success and stores no token.
 - `forgot_password_rejects_missing_or_ambiguous_identifiers` : Neither or both of email and username fail validation and store no token.
 
 > Notes: email delivery is not implemented yet (TODO in the service); these tests cover token storage only. A new request adds another token row and does not invalidate older unused tokens. There is no `deleted_at` or `status` check, so a deleted or suspended account can still get a reset token.

@@ -5,9 +5,9 @@ pub mod session;
 pub mod user;
 
 use common::auth::AccessClaims;
+use common::auth::jwt::decode_token;
 use common::error::api::{ApiError, FieldError};
 use common::request::RequestContext;
-use jsonwebtoken::{DecodingKey, Validation, decode};
 use proto::common::v1::SuccessResponse;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
@@ -36,21 +36,21 @@ pub(crate) fn access_claims<T>(
         .strip_prefix("Bearer ")
         .ok_or(Status::from(ApiError::InvalidAuth))?;
 
-    let key = DecodingKey::from_secret(config.access_jwt_secret.as_bytes())
-        .map_err(|e| ApiError::Internal(anyhow::anyhow!("invalid JWT secret: {e}")))?;
+    let claims =
+        decode_token::<AccessClaims>(token, &config.access_jwt_secret).map_err(|e| {
+            match e.kind() {
+                jsonwebtoken::errors::ErrorKind::ExpiredSignature => {
+                    Status::from(ApiError::TokenExpired)
+                }
+                _ => Status::from(ApiError::InvalidAuth),
+            }
+        })?;
 
-    let data = decode::<AccessClaims>(token, &key, &Validation::default()).map_err(|e| match e
-        .kind()
-    {
-        jsonwebtoken::errors::ErrorKind::ExpiredSignature => Status::from(ApiError::TokenExpired),
-        _ => Status::from(ApiError::InvalidAuth),
-    })?;
-
-    if data.claims.kind != "access" {
+    if claims.kind != "access" {
         return Err(ApiError::TokenInvalid.into());
     }
 
-    Ok(data.claims)
+    Ok(claims)
 }
 
 pub(crate) fn parse_uuid(field: &str, value: &str) -> Result<Uuid, Status> {

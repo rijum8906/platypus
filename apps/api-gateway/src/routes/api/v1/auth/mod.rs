@@ -16,7 +16,11 @@ pub fn auth_routes(state: AppState) -> Router<AppState> {
         .route("/refresh", post(handlers::auth::v1::refresh))
         .merge(email::public_routes())
         .merge(password::public_routes())
-        .merge(mfa::public_routes());
+        .merge(mfa::public_routes())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            middlewares::rate_limit::limit,
+        ));
 
     let private: Router<AppState> = Router::new()
         .merge(email::private_routes())

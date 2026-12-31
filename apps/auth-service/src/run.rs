@@ -35,7 +35,12 @@ pub async fn run() -> AppResult {
 
     let pg_conn_url = config.pg_conn_url();
 
-    tracing::info!("connecting to database to {}", &pg_conn_url);
+    tracing::info!(
+        host = %config.pg_host,
+        port = config.pg_port,
+        database = %config.pg_db,
+        "connecting to database"
+    );
     let pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&pg_conn_url)

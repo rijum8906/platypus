@@ -13,6 +13,7 @@ axum.workspace = true
 # Serialization
 serde.workspace = true
 serde_json.workspace = true
+jsonwebtoken.workspace = true
 
 # Config
 dotenvy.workspace = true

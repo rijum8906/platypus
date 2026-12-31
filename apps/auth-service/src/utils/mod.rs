@@ -9,3 +9,4 @@ pub mod queries;
 
 pub mod token;
 pub mod totp;
+pub mod totp_crypto;

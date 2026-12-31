@@ -39,6 +39,7 @@ pub fn test_config() -> Arc<Config> {
         pg_sslmode: "disable".into(),
         access_jwt_secret: "test-access".into(),
         scoped_jwt_secret: "test-refresh".into(),
+        totp_encryption_key: "test-totp-key".into(),
         access_token_ttl: 600,
         refresh_token_ttl: 1296000,
         scoped_token_ttl: 600,

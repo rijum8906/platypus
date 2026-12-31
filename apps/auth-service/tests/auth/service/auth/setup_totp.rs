@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::seed_user;
+use crate::common::{seed_user, test_config};
 
 /// Builds access claims for `user_id` with an arbitrary session id.
 fn claims(user_id: Uuid) -> AccessClaims {
@@ -25,7 +25,7 @@ async fn setup(
     pool: &PgPool,
     claims: AccessClaims,
 ) -> Result<contracts::auth_service::auth::SetupTotpResponse, ApiError> {
-    auth::setup_totp(pool, claims).await
+    auth::setup_totp(pool, test_config(), claims).await
 }
 
 // ============================================================
@@ -52,7 +52,8 @@ async fn setup_totp_stores_a_pending_secret_and_returns_uri(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(stored_secret, resp.secret);
+    assert_ne!(stored_secret, resp.secret);
+    assert!(stored_secret.starts_with("v1:"));
     assert!(!enabled);
 }
 
@@ -71,7 +72,8 @@ async fn setup_totp_replaces_an_old_pending_secret(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(stored, second.secret);
+    assert_ne!(stored, second.secret);
+    assert!(stored.starts_with("v1:"));
 }
 
 #[sqlx::test]

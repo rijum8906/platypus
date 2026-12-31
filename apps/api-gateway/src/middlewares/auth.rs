@@ -6,8 +6,8 @@ use axum::{
     response::Response,
 };
 use common::auth::AccessClaims as CommonAccessClaims;
+use common::auth::jwt::decode_token;
 use common::error::api::ApiError;
-use jsonwebtoken::{DecodingKey, Validation, decode};
 
 use crate::extractors::access_claims::AccessClaims;
 use crate::state::AppState;
@@ -27,20 +27,16 @@ pub async fn require_auth(
         .strip_prefix("Bearer ")
         .ok_or(ApiError::InvalidAuth)?;
 
-    let key = DecodingKey::from_secret(state.config.access_jwt_secret.as_bytes())
-        .map_err(ApiError::internal)?;
-
-    let data = decode::<CommonAccessClaims>(token, &key, &Validation::default()).map_err(|e| {
-        match e.kind() {
+    let claims = decode_token::<CommonAccessClaims>(token, &state.config.access_jwt_secret)
+        .map_err(|e| match e.kind() {
             jsonwebtoken::errors::ErrorKind::ExpiredSignature => ApiError::TokenExpired,
             _ => ApiError::InvalidAuth,
-        }
-    })?;
+        })?;
 
-    if data.claims.kind != "access" {
+    if claims.kind != "access" {
         return Err(ApiError::TokenInvalid);
     }
 
-    req.extensions_mut().insert(AccessClaims(data.claims));
+    req.extensions_mut().insert(AccessClaims(claims));
     Ok(next.run(req).await)
 }

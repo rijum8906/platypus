@@ -195,6 +195,8 @@ Notes on the current state:
   revoked or expired session. See the TODO in `middlewares/auth.rs`.
 - `SCOPED_JWT_SECRET` is stored in auth-service config as
   `scoped_jwt_secret` and signs scoped tokens today.
+- `TOTP_ENCRYPTION_KEY` encrypts `mfa_settings.totp_secret` with AES-256-GCM
+  before storage. Plaintext rows from before this change are still accepted.
 - The gateway health route is `GET /api/health` and currently returns a fixed
   placeholder response.
 
@@ -209,7 +211,7 @@ Defined in `apps/auth-service/migrations/20261127093941_initial_schema.up.sql`.
 | `sessions` | `user_id`, `refresh_token_hash` (unique), `peer_ip` (inet), `user_agent`, `device_id`, `revoked_at`, `expires_at`, `last_seen_at` | Active sessions have partial indexes. |
 | `tokens` | `user_id`, `scope` (`email_verification`/`password_reset`/`change_email`/`mfa_challenge`), `token_hash` (unique), `expires_at`, `used_at` | Single-use, scoped tokens. |
 | `oauth_accounts` | `user_id`, `provider`, `provider_user_id`, `provided_email` | Unique `(provider, provider_user_id)`. No flow uses this table yet. |
-| `mfa_settings` | `user_id` (PK, FK -> users), `totp_secret`, `enabled`, `recovery_code_hashes` | One row per user with MFA configured. |
+| `mfa_settings` | `user_id` (PK, FK -> users), `totp_secret` (encrypted at rest), `enabled`, `recovery_code_hashes` | One row per user with MFA configured. |
 
 `updated_at` on `users`, `profiles`, `sessions`, and `mfa_settings` is set by
 a trigger (`set_updated_at`). `tokens` and `oauth_accounts` have no `updated_at`

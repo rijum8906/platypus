@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use api_gateway::config::Config;
+use api_gateway::middlewares::rate_limit::RateLimiter;
 use api_gateway::routes::build_router;
 use api_gateway::state::AppState;
 use common::config::env;
@@ -23,6 +24,7 @@ async fn main() -> AppResult {
         session_service: SessionServiceClient::new(channel.clone()),
         user_service: UserServiceClient::new(channel),
         config: config.clone(),
+        rate_limiter: RateLimiter::new(),
     };
 
     let router = build_router(app_state);
@@ -35,7 +37,11 @@ async fn main() -> AppResult {
             source: e,
         })?;
 
-    axum::serve(listener, router).await?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
 
     Ok(())
 }

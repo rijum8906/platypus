@@ -56,14 +56,20 @@ async fn http_forgot_password_returns_204_and_stores_a_token(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../auth-service/migrations")]
-async fn http_forgot_password_returns_401_for_an_unknown_account(pool: PgPool) {
-    let resp = forgot_password(app(pool).await, json!({"email": "nobody@example.com"})).await;
+async fn http_forgot_password_returns_204_for_an_unknown_account(pool: PgPool) {
+    let resp = forgot_password(
+        app(pool.clone()).await,
+        json!({"email": "nobody@example.com"}),
+    )
+    .await;
 
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        body_json(resp).await["error"]["code"],
-        "INVALID_CREDENTIALS"
-    );
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test(migrations = "../auth-service/migrations")]

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::seed_user;
+use crate::common::{seed_user, test_config};
 
 /// Builds access claims for `user_id` with an arbitrary session id.
 fn claims(user_id: Uuid) -> AccessClaims {
@@ -29,7 +29,13 @@ async fn enable(
     claims: AccessClaims,
     code: &str,
 ) -> Result<contracts::auth_service::auth::EnableTotpResponse, ApiError> {
-    auth::enable_totp(pool, claims, EnableTotpRequest { code: code.into() }).await
+    auth::enable_totp(
+        pool,
+        test_config(),
+        claims,
+        EnableTotpRequest { code: code.into() },
+    )
+    .await
 }
 
 /// Inserts a pending MFA row with a known secret and returns the secret.

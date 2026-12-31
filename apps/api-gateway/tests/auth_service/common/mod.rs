@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use api_gateway::config::Config as GatewayConfig;
+use api_gateway::middlewares::rate_limit::RateLimiter;
 use api_gateway::routes::build_router;
 use api_gateway::state::AppState;
 use argon2::password_hash::phc::SaltString;
@@ -33,6 +34,7 @@ pub fn test_config() -> Arc<AuthConfig> {
         pg_sslmode: "disable".into(),
         access_jwt_secret: "test-access".into(),
         scoped_jwt_secret: "test-refresh".into(),
+        totp_encryption_key: "test-totp-key".into(),
         access_token_ttl: 600,
         refresh_token_ttl: 1296000,
         scoped_token_ttl: 600,
@@ -79,6 +81,7 @@ pub async fn app(pool: PgPool) -> Router {
             auth_service_url: url,
             access_jwt_secret: auth_config.access_jwt_secret.clone(),
         }),
+        rate_limiter: RateLimiter::new(),
     };
 
     build_router(state)

@@ -22,6 +22,7 @@ proto = { path = "crates/proto" }
 # Web
 axum = "0.8.9"
 tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["cors", "limit", "set-header", "timeout"] }
 
 # Auth & crypto
 argon2 = { version = "0.6.0", features = ["rand_core", "password-hash"] }
@@ -32,6 +33,7 @@ sha2 = "0.11.2"
 hmac = "0.13.0"
 sha1 = "0.11.0"
 data-encoding = "2.11.1"
+aes-gcm = "0.11.1"
 
 # Database
 sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "uuid", "chrono", "migrate", "macros", "ipnetwork"] }

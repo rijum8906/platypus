@@ -137,7 +137,7 @@ impl AuthService for AuthServiceImpl {
         request: Request<()>,
     ) -> Result<Response<pb::SetupTotpResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
-        let resp = services::auth::setup_totp(&self.pg_pool, claims).await?;
+        let resp = services::auth::setup_totp(&self.pg_pool, self.config.clone(), claims).await?;
         Ok(resp.into())
     }
 
@@ -147,7 +147,8 @@ impl AuthService for AuthServiceImpl {
     ) -> Result<Response<pb::EnableTotpResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let req: EnableTotpRequest = request.into_inner().into();
-        let resp = services::auth::enable_totp(&self.pg_pool, claims, req).await?;
+        let resp =
+            services::auth::enable_totp(&self.pg_pool, self.config.clone(), claims, req).await?;
         Ok(resp.into())
     }
 
@@ -167,7 +168,7 @@ impl AuthService for AuthServiceImpl {
     ) -> Result<Response<SuccessResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let req: DisableMfaRequest = request.into_inner().into();
-        services::auth::disable_mfa(&self.pg_pool, claims, req).await?;
+        services::auth::disable_mfa(&self.pg_pool, self.config.clone(), claims, req).await?;
         Ok(success())
     }
 
@@ -177,7 +178,8 @@ impl AuthService for AuthServiceImpl {
     ) -> Result<Response<pb::RecoveryCodesResponse>, Status> {
         let claims = access_claims(&request, &self.config)?;
         let req: RecoveryCodesRequest = request.into_inner().into();
-        let resp = services::auth::recovery_codes(&self.pg_pool, claims, req).await?;
+        let resp =
+            services::auth::recovery_codes(&self.pg_pool, self.config.clone(), claims, req).await?;
         Ok(resp.into())
     }
 }

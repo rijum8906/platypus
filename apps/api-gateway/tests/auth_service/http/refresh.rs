@@ -6,8 +6,8 @@ use axum::{
     http::{Request, StatusCode},
 };
 use common::auth::AccessClaims;
+use common::auth::jwt::decode_token;
 use contracts::auth_service::auth::AuthResponse;
-use jsonwebtoken::{DecodingKey, Validation, decode};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -90,14 +90,9 @@ async fn http_refresh_returns_200_and_a_new_access_token(pool: PgPool) {
     assert!(!token.is_empty());
 
     let cfg = test_config();
-    let data = decode::<AccessClaims>(
-        token,
-        &DecodingKey::from_secret(cfg.access_jwt_secret.as_bytes()).unwrap(),
-        &Validation::default(),
-    )
-    .unwrap();
-    assert_eq!(data.claims.sub, user_id.to_string());
-    assert_eq!(data.claims.kind, "access");
+    let claims = decode_token::<AccessClaims>(token, &cfg.access_jwt_secret).unwrap();
+    assert_eq!(claims.sub, user_id.to_string());
+    assert_eq!(claims.kind, "access");
 }
 
 #[sqlx::test(migrations = "../auth-service/migrations")]

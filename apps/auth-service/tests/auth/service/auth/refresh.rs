@@ -2,9 +2,9 @@
 
 use auth_service::services::auth;
 use common::auth::AccessClaims;
+use common::auth::jwt::decode_token;
 use common::error::api::ApiError;
 use contracts::auth_service::auth::{LoginRequest, LoginResponse, RefreshRequest};
-use jsonwebtoken::{DecodingKey, Validation, decode};
 use uuid::Uuid;
 
 use sqlx::PgPool;
@@ -63,18 +63,14 @@ async fn refresh_issues_a_new_access_token(pool: PgPool) {
     assert!(!resp.new_access_token.is_empty());
 
     // The new token names the same user and session as the session row.
-    let data = decode::<AccessClaims>(
-        &resp.new_access_token,
-        &DecodingKey::from_secret(cfg.access_jwt_secret.as_bytes()).unwrap(),
-        &Validation::default(),
-    )
-    .unwrap();
-    assert_eq!(data.claims.sub, user_id.to_string());
-    assert_eq!(data.claims.sid, session_id.to_string());
-    assert_eq!(data.claims.kind, "access");
+    let claims =
+        decode_token::<AccessClaims>(&resp.new_access_token, &cfg.access_jwt_secret).unwrap();
+    assert_eq!(claims.sub, user_id.to_string());
+    assert_eq!(claims.sid, session_id.to_string());
+    assert_eq!(claims.kind, "access");
 
     // The new access token is accepted by an authenticated service call.
-    let me = auth_service::services::user::me(&pool, cfg, data.claims)
+    let me = auth_service::services::user::me(&pool, cfg, claims)
         .await
         .expect("new access token must work");
     assert_eq!(me.user.id, user_id);

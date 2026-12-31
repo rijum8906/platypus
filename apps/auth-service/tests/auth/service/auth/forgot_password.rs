@@ -65,8 +65,8 @@ async fn forgot_password_accepts_a_username(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn forgot_password_rejects_an_unknown_account(pool: PgPool) {
-    let err = auth::forgot_password(
+async fn forgot_password_hides_an_unknown_account(pool: PgPool) {
+    auth::forgot_password(
         &pool,
         test_config(),
         test_context(),
@@ -76,9 +76,13 @@ async fn forgot_password_rejects_an_unknown_account(pool: PgPool) {
         },
     )
     .await
-    .expect_err("unknown account should fail");
+    .expect("unknown account should return the same success");
 
-    assert!(matches!(err, ApiError::InvalidCredentials));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test]

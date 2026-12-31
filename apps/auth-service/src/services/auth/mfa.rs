@@ -13,6 +13,7 @@ use crate::services::auth::{auth_response, issue_token_pair};
 use crate::services::session::user_id;
 use crate::utils::jwt::verify_scoped_token;
 use crate::utils::token::{generate_token, hash_token};
+use crate::utils::totp_crypto::{decrypt_secret, encrypt_secret};
 use crate::utils::{self, password::verify_password, totp};
 use common::auth::AccessClaims;
 use common::error::api::{ApiError, ApiResult};
@@ -69,6 +70,7 @@ async fn load_enabled_mfa(pool: &PgPool, user_id: Uuid) -> ApiResult<crate::mode
 async fn check_mfa_credential(
     user: &User,
     settings: &crate::models::MfaSettings,
+    config: &Config,
     password: Option<&str>,
     code: Option<&str>,
 ) -> ApiResult<()> {
@@ -80,7 +82,8 @@ async fn check_mfa_credential(
     }
 
     if let Some(code) = code {
-        if !totp::verify_code(&settings.totp_secret, code, totp::now_secs()) {
+        let secret = decrypt_secret(&settings.totp_secret, &config.totp_encryption_key)?;
+        if !totp::verify_code(&secret, code, totp::now_secs()) {
             return Err(ApiError::InvalidAuth);
         }
         return Ok(());
@@ -104,6 +107,7 @@ async fn check_mfa_credential(
 /// - [`ApiError::Internal`] when the lookup or upsert fails.
 pub async fn setup_totp(
     pool: &PgPool,
+    config: Arc<Config>,
     access_claims: AccessClaims,
 ) -> ApiResult<SetupTotpResponse> {
     let user = load_active_user(pool, &access_claims).await?;
@@ -115,7 +119,8 @@ pub async fn setup_totp(
     }
 
     let secret = totp::generate_secret();
-    repositories::mfa::upsert_setup(pool, user.id, &secret).await?;
+    let encrypted_secret = encrypt_secret(&secret, &config.totp_encryption_key)?;
+    repositories::mfa::upsert_setup(pool, user.id, &encrypted_secret).await?;
 
     Ok(SetupTotpResponse {
         otpauth_uri: totp::otpauth_uri(&user.email, &secret),
@@ -139,6 +144,7 @@ pub async fn setup_totp(
 /// - [`ApiError::Internal`] when the lookup or update fails.
 pub async fn enable_totp(
     pool: &PgPool,
+    config: Arc<Config>,
     access_claims: AccessClaims,
     req: EnableTotpRequest,
 ) -> ApiResult<EnableTotpResponse> {
@@ -154,7 +160,8 @@ pub async fn enable_totp(
         return Err(ApiError::Conflict("MFA is already enabled".into()));
     }
 
-    if !totp::verify_code(&settings.totp_secret, &req.code, totp::now_secs()) {
+    let secret = decrypt_secret(&settings.totp_secret, &config.totp_encryption_key)?;
+    if !totp::verify_code(&secret, &req.code, totp::now_secs()) {
         return Err(ApiError::InvalidAuth);
     }
 
@@ -223,7 +230,8 @@ pub async fn verify_mfa(
         return Err(ApiError::InvalidAuth);
     }
 
-    if !totp::verify_code(&settings.totp_secret, &req.code, totp::now_secs()) {
+    let secret = decrypt_secret(&settings.totp_secret, &config.totp_encryption_key)?;
+    if !totp::verify_code(&secret, &req.code, totp::now_secs()) {
         return Err(ApiError::InvalidAuth);
     }
 
@@ -266,6 +274,7 @@ pub async fn verify_mfa(
 /// - [`ApiError::Internal`] when the delete fails or affects no rows.
 pub async fn disable_mfa(
     pool: &PgPool,
+    config: Arc<Config>,
     access_claims: AccessClaims,
     req: DisableMfaRequest,
 ) -> ApiResult<()> {
@@ -277,6 +286,7 @@ pub async fn disable_mfa(
     check_mfa_credential(
         &user,
         &settings,
+        &config,
         req.password.as_deref(),
         req.code.as_deref(),
     )
@@ -308,6 +318,7 @@ pub async fn disable_mfa(
 /// - [`ApiError::Internal`] when the update fails or affects no rows.
 pub async fn recovery_codes(
     pool: &PgPool,
+    config: Arc<Config>,
     access_claims: AccessClaims,
     req: RecoveryCodesRequest,
 ) -> ApiResult<RecoveryCodesResponse> {
@@ -319,6 +330,7 @@ pub async fn recovery_codes(
     check_mfa_credential(
         &user,
         &settings,
+        &config,
         req.password.as_deref(),
         req.code.as_deref(),
     )

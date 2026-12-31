@@ -55,6 +55,7 @@ same name in `apps/auth-service/src/config.rs`. Use these exact names:
 | `PG_SSLMODE` | no | `disable` | `sslmode` query parameter on the connection URL. |
 | `ACCESS_JWT_SECRET` | yes | — | HMAC secret for access tokens. Must match the gateway. |
 | `SCOPED_JWT_SECRET` | yes | — | HMAC secret for scoped tokens (email verify, password reset, email change, MFA challenge). |
+| `TOTP_ENCRYPTION_KEY` | yes | — | Key used to encrypt TOTP secrets at rest in the database. |
 | `ACCESS_TOKEN_TTL` | no | `600` | Access token lifetime in seconds. |
 | `REFRESH_TOKEN_TTL` | no | `1296000` | Refresh token lifetime in seconds (15 days). |
 | `SCOPED_TOKEN_TTL` | no | `600` | Scoped token lifetime in seconds. |
@@ -105,7 +106,8 @@ The HTTP API is then at `http://localhost:8080`.
 
 The Compose file sets these values for `auth-service`: `PG_HOST=auth-db`,
 `PG_PORT=5432`, `PG_USER=postgres`, `PG_PASS=postgres`, `PG_DB=auth_service`,
-`HOST=0.0.0.0`, `PORT=80`, `ACCESS_JWT_SECRET`, and `SCOPED_JWT_SECRET`.
+`HOST=0.0.0.0`, `PORT=80`, `ACCESS_JWT_SECRET`, `SCOPED_JWT_SECRET`, and
+`TOTP_ENCRYPTION_KEY`.
 The gateway gets `HOST=0.0.0.0`, `PORT=8080`, `AUTH_SERVICE_URL` and the same
 `ACCESS_JWT_SECRET`.
 
@@ -126,7 +128,8 @@ just docker-down-v  # stop the stack and delete volumes (destructive)
 
 ## Before production
 
-- Replace `ACCESS_JWT_SECRET` and `SCOPED_JWT_SECRET` with long random values
+- Replace `ACCESS_JWT_SECRET`, `SCOPED_JWT_SECRET`, and `TOTP_ENCRYPTION_KEY`
+  with long random values
   (for example `openssl rand -hex 32`). The values in `compose.yaml` are for
   development only. Set the same `ACCESS_JWT_SECRET` on the gateway and
   `auth-service`.

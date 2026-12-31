@@ -39,9 +39,7 @@ use crate::{config::Config, repositories, utils::jwt};
 use chrono::Utc;
 use common::error::api::{ApiError, ApiResult};
 use common::request::RequestContext;
-use contracts::auth_service::auth::{
-    AuthResponse, TokenKind, TokenResponse, UserResponse,
-};
+use contracts::auth_service::auth::{AuthResponse, TokenKind, TokenResponse, UserResponse};
 use sqlx::PgPool;
 use uuid::Uuid;
 /// Looks up a user by email when present, otherwise by username.

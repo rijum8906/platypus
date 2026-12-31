@@ -10,8 +10,9 @@ use std::fmt::Display;
 use crate::models::TokenScope;
 use chrono::Duration;
 use common::auth::AccessClaims;
+use common::auth::jwt::{JWT_AUDIENCE, JWT_ISSUER, decode_token};
 use common::error::api::{ApiError, ApiResult};
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use sqlx::types::{Uuid, chrono::Utc};
 
@@ -65,11 +66,25 @@ pub fn sign_token(
         exp: (now + Duration::seconds(ttl_secs)).timestamp(),
         kind: TokenKind::Access.to_string(),
     };
+    let claims = SignedAccessClaims {
+        claims,
+        iss: JWT_ISSUER,
+        aud: JWT_AUDIENCE,
+    };
     encode(
         &Header::new(Algorithm::HS256),
         &claims,
         &EncodingKey::from_secret(secret.as_bytes())?,
     )
+}
+
+/// Access-token claims plus the issuer and audience this service signs.
+#[derive(Serialize)]
+struct SignedAccessClaims<'a> {
+    #[serde(flatten)]
+    claims: AccessClaims,
+    iss: &'a str,
+    aud: &'a str,
 }
 
 /// Claims carried by a scoped token.
@@ -92,6 +107,10 @@ pub struct ScopedClaims {
     /// scope, and signed so the confirmation step can trust it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_email: Option<String>,
+    /// Issuer of the token, always [`JWT_ISSUER`].
+    pub iss: String,
+    /// Intended audience, always [`JWT_AUDIENCE`].
+    pub aud: String,
 }
 
 /// Signs a scoped token for `user_id` and `token_scope` that expires after
@@ -119,6 +138,8 @@ pub fn sign_scoped_token(
         iat: now.timestamp(),
         exp: (now + Duration::seconds(ttl_secs)).timestamp(),
         kind: TokenKind::Scoped,
+        iss: JWT_ISSUER.to_string(),
+        aud: JWT_AUDIENCE.to_string(),
     };
 
     encode(
@@ -140,27 +161,22 @@ pub fn sign_scoped_token(
 /// - [`ApiError::InvalidAuth`] when the signature is wrong, the token is
 ///   malformed, or the algorithm is not the expected one.
 pub fn verify_scoped_token(token: impl AsRef<[u8]>, secret: &str) -> ApiResult<ScopedClaims> {
-    let data = decode::<ScopedClaims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()).unwrap(),
-        &Validation::default(),
-    )
-    .map_err(|e| match e.kind() {
+    let claims = decode_token::<ScopedClaims>(token, secret).map_err(|e| match e.kind() {
         jsonwebtoken::errors::ErrorKind::ExpiredSignature => ApiError::TokenExpired,
         _ => ApiError::InvalidAuth,
     })?;
 
-    if data.claims.kind != TokenKind::Scoped {
+    if claims.kind != TokenKind::Scoped {
         return Err(ApiError::InvalidAuth);
     }
 
-    Ok(data.claims)
+    Ok(claims)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jsonwebtoken::{DecodingKey, Validation, decode};
+    use common::auth::jwt::decode_token;
 
     #[test]
     fn sign_and_decode_roundtrip() {
@@ -168,27 +184,18 @@ mod tests {
         let sid = Uuid::new_v4();
         let token = sign_token(uid, sid, "test-secret", 600).unwrap();
 
-        let data = decode::<AccessClaims>(
-            &token,
-            &DecodingKey::from_secret(b"test-secret").unwrap(),
-            &Validation::default(),
-        )
-        .unwrap();
+        let claims = decode_token::<AccessClaims>(&token, "test-secret").unwrap();
 
-        assert_eq!(data.claims.sub, uid.to_string());
-        assert_eq!(data.claims.sid, sid.to_string());
-        assert_eq!(data.claims.kind, "access");
-        assert!(data.claims.exp > data.claims.iat);
+        assert_eq!(claims.sub, uid.to_string());
+        assert_eq!(claims.sid, sid.to_string());
+        assert_eq!(claims.kind, "access");
+        assert!(claims.exp > claims.iat);
     }
 
     #[test]
     fn wrong_secret_rejects() {
         let token = sign_token(Uuid::new_v4(), Uuid::new_v4(), "secret-a", 600).unwrap();
-        let result = decode::<AccessClaims>(
-            &token,
-            &DecodingKey::from_secret(b"secret-b").unwrap(),
-            &Validation::default(),
-        );
+        let result = decode_token::<AccessClaims>(&token, "secret-b");
         assert!(result.is_err());
     }
 
@@ -196,14 +203,9 @@ mod tests {
     fn ttl_reflected_in_exp() {
         let uid = Uuid::new_v4();
         let token = sign_token(uid, Uuid::new_v4(), "s", 60).unwrap();
-        let data = decode::<AccessClaims>(
-            &token,
-            &DecodingKey::from_secret(b"s").unwrap(),
-            &Validation::default(),
-        )
-        .unwrap();
+        let claims = decode_token::<AccessClaims>(&token, "s").unwrap();
         // exp - iat should be ≈ 60 (allow ±2s for clock)
-        let ttl = data.claims.exp - data.claims.iat;
+        let ttl = claims.exp - claims.iat;
         assert!((58..=62).contains(&ttl), "ttl = {ttl}");
     }
 

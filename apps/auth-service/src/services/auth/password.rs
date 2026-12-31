@@ -24,13 +24,13 @@ use validator::Validate;
 /// Starts the password reset flow for an existing user.
 ///
 /// Signs a scoped reset token, stores its digest with an expiry, and returns
-/// `Ok(())`. The delivery step is not implemented yet, so the token only exists
-/// in the database at this point.
+/// `Ok(())`. An unknown account returns `Ok(())` too, so the response does not
+/// reveal whether the account exists. The delivery step is not implemented
+/// yet, so the token only exists in the database at this point.
 ///
 /// # Errors
 ///
 /// - [`ApiError::Validation`] when the request body is malformed.
-/// - [`ApiError::InvalidCredentials`] when no user matches the given field.
 /// - [`ApiError::Internal`] when the lookup, signing, or insert fails.
 pub async fn forgot_password(
     pool: &PgPool,
@@ -40,12 +40,17 @@ pub async fn forgot_password(
 ) -> ApiResult<()> {
     forgot_password_request.validate()?;
 
-    let user = find_user_by_email_or_username(
+    let user = match find_user_by_email_or_username(
         pool,
         forgot_password_request.email.as_deref(),
         forgot_password_request.username.as_deref(),
     )
-    .await?;
+    .await
+    {
+        Ok(user) => user,
+        Err(ApiError::InvalidCredentials) => return Ok(()),
+        Err(err) => return Err(err),
+    };
 
     let token = sign_scoped_token(
         user.id,

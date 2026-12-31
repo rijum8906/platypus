@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use sqlx::PgPool;
 
-use crate::common::seed_user;
+use crate::common::{seed_user, test_config};
 
 /// Builds access claims for `user_id` with an arbitrary session id.
 fn claims(user_id: Uuid) -> AccessClaims {
@@ -55,6 +55,7 @@ async fn regenerate(
 ) -> Result<contracts::auth_service::auth::RecoveryCodesResponse, ApiError> {
     auth::recovery_codes(
         pool,
+        test_config(),
         claims,
         RecoveryCodesRequest {
             password: password.map(Into::into),

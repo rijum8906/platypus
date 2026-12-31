@@ -53,6 +53,8 @@ pub struct Config {
     /// HMAC secret used to sign scoped tokens (email verification, password
     /// reset, email change, MFA challenge).
     pub scoped_jwt_secret: String,
+    /// Secret key used to encrypt TOTP secrets at rest in the database.
+    pub totp_encryption_key: String,
 
     // === TTL (seconds) ===
     /// Lifetime of an access token, in seconds.
@@ -157,6 +159,7 @@ mod tests {
             pg_sslmode: "disable".to_string(),
             access_jwt_secret: "secret".into(),
             scoped_jwt_secret: "secret".into(),
+            totp_encryption_key: "secret".into(),
             access_token_ttl: 300,
             scoped_token_ttl: 300,
             refresh_token_ttl: 30000,

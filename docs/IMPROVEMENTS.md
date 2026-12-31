@@ -30,6 +30,13 @@ service, `justfile` targets, and docs now match the new layout.
 
 ## 2. Security
 
+Status: fixed. Database logs no longer include the password, `forgot_password`
+returns the same success for unknown accounts, public auth routes are rate
+limited per IP, TOTP secrets are encrypted at rest with AES-256-GCM (requires
+`TOTP_ENCRYPTION_KEY`), JWT validation now checks issuer and audience through
+one shared helper in `crates/common`, and the gateway sets body size, timeout,
+CORS, and security-header limits.
+
 - **Password in logs.** `run.rs` logs `pg_conn_url` at `info`, and that URL
   includes the Postgres password. Log the host and database only.
 - **Account enumeration.** `forgot_password` returns `InvalidCredentials` for an

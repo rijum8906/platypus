@@ -54,6 +54,7 @@ async fn disable(
 ) -> Result<(), ApiError> {
     auth::disable_mfa(
         pool,
+        test_config(),
         claims,
         DisableMfaRequest {
             password: password.map(Into::into),

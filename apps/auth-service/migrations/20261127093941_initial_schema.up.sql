@@ -36,18 +36,18 @@ CREATE INDEX users_deleted_idx ON users (deleted_at) WHERE deleted_at IS NOT NUL
 
 CREATE TABLE profiles
 (
-    id         uuid PRIMARY KEY     DEFAULT gen_random_uuid(),
-    user_id    uuid        NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
+    id           uuid PRIMARY KEY     DEFAULT gen_random_uuid(),
+    user_id      uuid        NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
 
-    name TEXT,
-    display_name  TEXT,
+    name         TEXT,
+    display_name TEXT,
     -- in the future, we can change the about section's max allowed char length
-    about      TEXT CHECK (char_length(about) <= 500),
+    about        TEXT CHECK (char_length(about) <= 500),
 
-    avatar_url TEXT,
+    avatar_url   TEXT,
 
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE sessions
