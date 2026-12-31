@@ -240,6 +240,8 @@ column.
 
 Design decisions that are hard to reverse are recorded in `docs/decisions/`.
 Read [ADR 0001](decisions/001-one-profile-per-account.md) before you change the
-relationship between `users` and `profiles`, and
+relationship between `users` and `profiles`,
 [ADR 0002](decisions/002-gateway-grpc-auth-service.md) before you change the
-gateway/auth-service split.
+gateway/auth-service split, and
+[ADR 0003](decisions/003-in-memory-rate-limit.md) before you replace the
+in-memory rate limiter with a shared store.

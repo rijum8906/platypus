@@ -99,7 +99,8 @@ runs.
   email address. Requests to all covered routes use the same bucket.
 - **Multiple instances.** To enforce one shared limit across replicas, replace
   the in-memory store with a shared store such as Redis. This needs a design
-  change and a new dependency.
+  change and a new dependency. See
+  [ADR 0003](decisions/003-in-memory-rate-limit.md).
 
 ## Tests
 
